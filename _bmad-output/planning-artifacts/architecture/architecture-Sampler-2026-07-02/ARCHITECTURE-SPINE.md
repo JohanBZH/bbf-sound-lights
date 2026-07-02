@@ -1,0 +1,186 @@
+---
+name: 'Sampler'
+type: architecture-spine
+purpose: build-substrate
+altitude: feature
+paradigm: 'Ports-and-Adapters boundary layers around a Flux-style unidirectional store'
+scope: 'Sampler DJ controller sample-trigger desktop app — whole-project architecture (process split, MIDI mapping, audio engine, UI, persistence, packaging)'
+status: final
+created: '2026-07-02'
+updated: '2026-07-02'
+binds: []
+sources: []
+companions: []
+---
+
+# Architecture Spine — Sampler
+
+## Design Paradigm
+
+**Ports-and-Adapters at the two hardware boundaries (OS, MIDI device), feeding a Flux-style unidirectional store that every consumer reads from and only mutates through defined actions.**
+
+- **Adapters** translate an external boundary into the app's own vocabulary and never leak the boundary's native shape past themselves.
+  - OS adapter (main process) — `src/main/` — file dialogs, preset JSON read/write, permission bootstrap.
+  - Device adapter (renderer) — `src/renderer/midi/` — `ControllerProfile` translates raw MIDI note/CC into logical events (`padPressed`, `channelVolumeChanged`, …); LED output is the reverse direction of the same adapter.
+- **Core** — `src/renderer/store/` — one Zustand store, the single source of live application state. Every mutation is a named store action; nothing outside the store mutates its state directly.
+- **Consumers** read the store and render/react to it; they never call an adapter or each other directly.
+  - Audio engine — `src/renderer/audio/` — builds/updates the Web Audio graph from store state.
+  - UI — `src/renderer/ui/` — React component tree rendering store state and dispatching store actions on user interaction.
+- **Boundary contract** — `src/preload/` — the `contextBridge` surface is the only channel between main and renderer; it is adapter-shaped (typed request/response), never a raw Node passthrough.
+
+Dependency direction (adapters → store → consumers; consumers never call adapters):
+
+```mermaid
+flowchart LR
+    subgraph Main Process
+        OS[OS Adapter\nfile dialogs, preset JSON I/O,\nMIDI permission bootstrap]
+    end
+    subgraph Renderer Process
+        MIDI[Device Adapter\nControllerProfile\nMIDI in -> logical events\nLED state -> MIDI out]
+        Store[(Core Store\nZustand — single state authority)]
+        Audio[Audio Engine\nWeb Audio graph]
+        UI[UI\nReact component tree]
+    end
+    Preload[[contextBridge preload\ntyped boundary contract]]
+
+    OS <--> Preload
+    Preload <--> Store
+    MIDI -- dispatches actions --> Store
+    UI -- dispatches actions --> Store
+    Store -- state --> Audio
+    Store -- state --> UI
+    Store -- LED state --> MIDI
+```
+
+## Invariants & Rules
+
+### AD-1 — Main process is OS-only; renderer owns MIDI/Audio/UI [ADOPTED]
+
+- **Binds:** all
+- **Prevents:** renderer code reaching into Node/`fs` directly; main process touching MIDI or Web Audio (neither is available outside a DOM context).
+- **Rule:** main process code may only perform native OS operations (file dialogs, preset JSON read/write under `app.getPath('userData')/presets/*.json`, MIDI permission bootstrap) and must expose them to the renderer solely via `contextBridge` with `contextIsolation: true` and no `nodeIntegration` in the renderer. All MIDI, Web Audio, and UI logic lives in the renderer.
+
+### AD-2 — ControllerProfile is the single source of truth for the MIDI map [ADOPTED]
+
+- **Binds:** device adapter, audio engine, UI
+- **Prevents:** the audio engine or UI reading raw MIDI note/CC numbers directly, or a second hand-rolled mapping table diverging from the real hardware map, or two builders each re-deriving a different note-to-function assignment for the 8 fixed pads on a deck from this spine's summary diagram alone.
+- **Rule:** every raw MIDI message is parsed by `ControllerProfile` and converted to a logical event (`padPressed`, `padReleased`, `channelVolumeChanged`, `eqChanged`, `crossfaderChanged`, etc.) before it touches the store. `ControllerProfile`'s note/CC-to-function table is transcribed directly and exclusively from the shipped Mixxx preset (`Hercules DJ Control Instinct.midi.xml`) as a single literal data table — never re-derived from this spine's diagram, prose, or memory. Every physical pad also gets one stable logical `PadId` (see AD-9) assigned in that same table.
+
+### AD-3 — Store is the single mutable-state authority (unidirectional flow) [ADOPTED]
+
+- **Binds:** all
+- **Prevents:** the device adapter and UI each keeping an independent copy of pad/mixer/preset state that can drift out of sync; audio engine or UI mutating state as a side effect of rendering; the audio-engine/store boundary being resolved two different incompatible ways by independent builders.
+- **Rule:** live application state (pad assignments, playback/LED state, mixer values, active preset) lives in exactly one Zustand store. The device adapter and UI may only change state by calling a named store action. The audio engine may only read state to build/update the audio graph, with exactly one named exception: it calls a single defined action — `padPlaybackEnded(padId)` — from an `AudioBufferSourceNode.onended` (or equivalent stop) callback, since it is the only layer able to observe natural playback completion; this is the sole state the audio engine is permitted to write, and it never sets any other field. No other cross-consumer communication happens by direct calls — everything else propagates by both sides reacting to the same store change.
+
+### AD-4 — Audio signal chain has one fixed node order and node-lifecycle rule per pad/channel [ADOPTED]
+
+- **Binds:** audio engine
+- **Prevents:** per-sample EQ (explicitly out of scope), inconsistent signal paths between pads, a pad bypassing channel EQ or the crossfader, and two builders independently choosing different node-recreation strategies for `toggle-play-stop`/`loop` modes (one keeping long-lived nodes with param automation, another rebuilding the graph on every change) that would diverge in behavior and audible-click risk.
+- **Rule:** every pad's playback path is `AudioBufferSourceNode → pad gain (trim) → channel volume gain → 3×BiquadFilterNode (lowshelf/peaking/highshelf) → crossfader-derived gain → master destination`, in that order, with no per-pad variation; EQ and crossfader gain exist only at the channel/master level. Node lifecycle: the gain and filter nodes (pad gain, channel volume gain, the 3 `BiquadFilterNode`s, crossfader gain) are created once per pad/channel and persist for the app's lifetime, mutated via their `AudioParam`s (with short linear ramps, not instant jumps, to avoid clicks) as volume/EQ/crossfader/trim change. Only the `AudioBufferSourceNode` is ephemeral and mode-dependent: **one-shot-retrigger** creates a fresh source node per trigger (concurrent overlapping instances allowed); **toggle-play-stop** creates one source node on toggle-on and explicitly `.stop()`s it on toggle-off or on `onended`; **loop** creates one source node with `loop = true` (`loopStart`/`loopEnd` spanning the buffer) on arm and explicitly `.stop()`s it on disarm. Every source node dispatches `padPlaybackEnded` (AD-3) from its `onended` handler.
+
+### AD-5 — Samples decode once into a cached AudioBuffer, keyed by assignment [ADOPTED]
+
+- **Binds:** audio engine
+- **Prevents:** re-decoding a sample file on every pad hit (breaks the casual-use latency budget); duplicate independent decode caches.
+- **Rule:** a sample is decoded via `decodeAudioData` exactly once, at assignment time, into a cache keyed by file path/asset id. Every subsequent trigger creates a new `AudioBufferSourceNode` from the cached `AudioBuffer` — never a fresh decode.
+
+### AD-6 — Preset persistence is main-process-owned, store-shaped JSON [ADOPTED]
+
+- **Binds:** OS adapter, store
+- **Prevents:** the renderer writing preset files directly; a preset shape that doesn't round-trip through the store; a "preset save" story and a "preset load" story each drafting their own incompatible `Preset` type before the schema is settled.
+- **Rule:** presets are JSON files under `app.getPath('userData')/presets/*.json`, written/read only by the main process via the `contextBridge` API. A preset's contents must be exactly the subset of store state needed to fully reconstruct pad mapping, playback modes, channel/gain settings, and EQ/volume defaults. The exact field shape is Deferred, but the shared `src/shared/types/preset.ts` `Preset` type is a **single blocking prerequisite**: it must be authored and landed once before either a save-preset or a load-preset story starts implementation — neither may define its own working shape in the interim.
+
+### AD-7 — Main process must bootstrap MIDI permission at startup [ADOPTED]
+
+- **Binds:** main process, device adapter
+- **Prevents:** MIDI I/O (input triggers/faders, and LED note-on/off output) silently failing because Electron's default `file://` renderer origin doesn't auto-grant Web MIDI the way a browser origin would; a second, inconsistent permission workaround (e.g. standing up a local HTTP server just to get a grantable origin).
+- **Rule:** main process registers `session.setPermissionRequestHandler` to grant `midi` for the app's own renderer before the renderer calls `navigator.requestMIDIAccess()`. LED output on this hardware is plain note-on/off (per the ground-truth Mixxx map — no color/velocity), which requires only standard MIDI access, not the `midiSysex` permission or `{ sysex: true }`; the app does not request sysex access since no locked requirement needs it. This is part of main-process bootstrap, not renderer-side handling.
+
+### AD-8 — Packaging targets Linux first via CI, never Wine cross-compilation [ADOPTED]
+
+- **Binds:** build/release
+- **Prevents:** relying on Wine-based Windows cross-builds from a Linux CI runner (fragile, unsupported by this project).
+- **Rule:** `electron-builder` produces Linux (AppImage/deb) and Windows targets; the Windows build runs on a Windows CI runner (e.g. GitHub Actions `windows-latest`), never Wine. Ubuntu/Linux is the first-shipped target; Windows follows.
+
+### AD-9 — Every physical pad has one stable logical `PadId`, used everywhere
+
+- **Binds:** device adapter, store, audio engine, UI, persistence
+- **Prevents:** the MIDI layer and the UI/store each inventing a different identifier shape for "which pad" (e.g. a compound `{bank, index}` object on one side vs. a flat integer on the other), which would satisfy AD-2/AD-3's action-based rules literally while still failing to integrate.
+- **Rule:** `ControllerProfile`'s literal note/CC table (AD-2) assigns each of the 20 sample-trigger pads and 4 Sampler pads a single stable `PadId` (a string literal type, not a raw MIDI note number) at the point the table is authored. Every store action, store state field, audio-engine lookup, UI prop, and preset field that refers to "a pad" uses this exact `PadId` type from `src/shared/types/` — never a raw note number, a recomputed index, or a locally-invented identifier.
+
+## Consistency Conventions
+
+| Concern | Convention |
+| --- | --- |
+| Naming (entities, files, events) | Logical MIDI-derived events are past-tense verb phrases (`padPressed`, `channelVolumeChanged`); store actions are imperative (`assignSample`, `setChannelVolume`); one `ControllerProfile` constant per physical control, named after the control's function, not its raw note/CC number. |
+| State & cross-cutting | All state mutation goes through named Zustand store actions — no ad hoc `set()` calls outside the store's own definition file. The audio engine and UI subscribe to store slices; neither calls the other or the device adapter directly. |
+| Boundary contract | Every `contextBridge`-exposed function is typed on both sides (shared `src/shared/` types) and named as a verb (`readPreset`, `writePreset`, `showOpenSampleDialog`) — no generic `invoke(channel, ...args)` escape hatch exposed to renderer code. |
+
+## Stack
+
+<!-- Versions verified against current releases on 2026-07-02; majors pinned, patch drift expected and owned by the code once it exists. -->
+
+| Name | Version |
+| --- | --- |
+| Electron | 42.x |
+| TypeScript | 5.x [ASSUMPTION — current major, not independently web-verified this run] |
+| React | 19.x |
+| Zustand | 5.x |
+| electron-builder | 26.x |
+| Web MIDI API | native (Chromium, via Electron) |
+| Web Audio API | native (Chromium, via Electron) |
+
+## Structural Seed
+
+```text
+sampler/
+  src/
+    main/          # OS adapter: file dialogs, preset JSON I/O, MIDI permission bootstrap (AD-1, AD-6, AD-7)
+    preload/        # contextBridge boundary contract (AD-1)
+    renderer/
+      midi/          # device adapter: ControllerProfile + raw MIDI -> logical event translation (AD-2)
+      store/         # single Zustand store + actions (AD-3)
+      audio/         # Web Audio graph builder/updater (AD-4, AD-5)
+      ui/            # React component tree: PadGrid, Fader, EQKnob, FileBrowser, PresetManager
+    shared/
+      types/         # PadId (AD-9), Preset (AD-6), ControllerProfile map, logical event types -- shared across main/preload/renderer
+```
+
+ControllerProfile MIDI map (Hercules DJControl Instinct, ground truth from Mixxx's shipped preset):
+
+```mermaid
+flowchart TD
+    subgraph Pads["20 sample-trigger pads"]
+        direction LR
+        A["4 Sampler pads\nnote 0x5-0x8\nchannel: per-pad configurable"]
+        B["Deck1 hotcue1/2 + loop\nnote 0x9-0x10\nchannel: fixed = 1"]
+        C["Deck2 hotcue1/2 + loop\nnote 0x23-0x2a\nchannel: fixed = 2"]
+    end
+    subgraph Mixer
+        D["Ch1 volume: CC 0x36\nCh2 volume: CC 0x3b"]
+        E["Ch1 EQ hi/mid/lo: CC 0x37-39\nCh2 EQ hi/mid/lo: CC 0x3c-3e"]
+        F["Crossfader: CC 0x3a"]
+    end
+    LED["LED out: note-on/off per pad\n(on/off only, no color)"]
+    Pads --> LED
+```
+
+Core entities (names + relationships only — field shapes are Deferred):
+
+```mermaid
+erDiagram
+    PRESET ||--o{ PAD_ASSIGNMENT : contains
+    PRESET ||--o{ CHANNEL_SETTINGS : contains
+    PAD_ASSIGNMENT }o--|| SAMPLE_FILE : references
+    CHANNEL_SETTINGS ||--|| CHANNEL : configures
+```
+
+## Deferred
+
+- **Crossfader curve** (linear vs. constant-power) — user leans linear for simplicity, not locked. Revisit when the audio engine's crossfader gain stage is implemented.
+- **Exact preset JSON schema** (field names/types within `PAD_ASSIGNMENT`, `CHANNEL_SETTINGS`) — only its required contents are locked (AD-6). Revisit in detailed spec before persistence code is written.
+- **Missing/moved sample file handling** on preset load — undecided (error, prompt to relocate, or silently unassign the pad). Revisit alongside the preset schema.
+- **Armed-pad LED behavior** (static vs. host-side blink) — hardware only exposes on/off with no documented blink primitive; a blink would require host-side timed toggling. Revisit once the LED-output path (AD-7) is implemented and real hardware feel can be judged.
+- **Testing strategy** (unit/integration coverage for `ControllerProfile`, store actions, audio graph) — not yet scoped.
+- **Auto-update and code signing** for packaged builds — not yet scoped; out of the locked functional requirements.
+- **Error/crash logging and diagnostics** (operational envelope) — no logging framework, crash-report path, or error-surface convention is chosen yet. Left open because casual-use tolerance makes this low-stakes short-term, but a whole dimension should not stay silent past the epics stage — revisit before or during the first user-facing error-handling story (e.g. missing-sample handling, above).
