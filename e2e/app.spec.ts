@@ -82,3 +82,12 @@ test('shows a well-formed MIDI status (Not Connected, or Connected with a device
   // through this exact Playwright-launched production build.
   await expect(page.getByTestId('midi-status')).toHaveText(/^(Not Connected|Connected: .+)$/)
 })
+
+test('no page errors after MIDI wiring settles (with or without real hardware attached)', async () => {
+  // If a real controller is attached and sending MIDI messages, this window covers
+  // ControllerProfile's onmidimessage handler actually running against live data.
+  await page.waitForTimeout(1000)
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})

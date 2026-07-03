@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
+import type { Channel, EqBand } from '../../../shared/types/midiEvents'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -7,12 +9,84 @@ export interface MidiConnectionState {
   deviceName: string | null
 }
 
+export interface PadState {
+  pressed: boolean
+}
+
+export interface ChannelMixerState {
+  volume: number
+  eqHigh: number
+  eqMid: number
+  eqLow: number
+}
+
+export interface MixerState {
+  channel1: ChannelMixerState
+  channel2: ChannelMixerState
+  crossfader: number
+}
+
+const initialPads: Record<PadId, PadState> = Object.fromEntries(
+  ALL_PAD_IDS.map((padId) => [padId, { pressed: false }])
+) as Record<PadId, PadState>
+
+const initialChannelMixer: ChannelMixerState = {
+  volume: 1,
+  eqHigh: 0.5,
+  eqMid: 0.5,
+  eqLow: 0.5
+}
+
 export interface AppState {
   midiConnection: MidiConnectionState
   setMidiConnection: (status: MidiConnectionStatus, deviceName: string | null) => void
+
+  pads: Record<PadId, PadState>
+  padPressed: (padId: PadId) => void
+  padReleased: (padId: PadId) => void
+
+  mixer: MixerState
+  setChannelVolume: (channel: Channel, value: number) => void
+  setEq: (channel: Channel, band: EqBand, value: number) => void
+  setCrossfader: (value: number) => void
 }
+
+const channelKey = (channel: Channel): 'channel1' | 'channel2' =>
+  channel === 1 ? 'channel1' : 'channel2'
+
+const eqBandKey = (band: EqBand): 'eqHigh' | 'eqMid' | 'eqLow' =>
+  band === 'high' ? 'eqHigh' : band === 'mid' ? 'eqMid' : 'eqLow'
 
 export const useAppStore = create<AppState>()((set) => ({
   midiConnection: { status: 'disconnected', deviceName: null },
-  setMidiConnection: (status, deviceName) => set({ midiConnection: { status, deviceName } })
+  setMidiConnection: (status, deviceName) => set({ midiConnection: { status, deviceName } }),
+
+  pads: initialPads,
+  padPressed: (padId) => set((state) => ({ pads: { ...state.pads, [padId]: { pressed: true } } })),
+  padReleased: (padId) =>
+    set((state) => ({ pads: { ...state.pads, [padId]: { pressed: false } } })),
+
+  mixer: {
+    channel1: { ...initialChannelMixer },
+    channel2: { ...initialChannelMixer },
+    crossfader: 0.5
+  },
+  setChannelVolume: (channel, value) =>
+    set((state) => ({
+      mixer: {
+        ...state.mixer,
+        [channelKey(channel)]: { ...state.mixer[channelKey(channel)], volume: value }
+      }
+    })),
+  setEq: (channel, band, value) =>
+    set((state) => ({
+      mixer: {
+        ...state.mixer,
+        [channelKey(channel)]: {
+          ...state.mixer[channelKey(channel)],
+          [eqBandKey(band)]: value
+        }
+      }
+    })),
+  setCrossfader: (value) => set((state) => ({ mixer: { ...state.mixer, crossfader: value } }))
 }))

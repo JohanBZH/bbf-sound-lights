@@ -1,4 +1,6 @@
 import { useAppStore } from '../store/appStore'
+import { parseMidiMessage } from './controllerProfile'
+import type { MidiLogicalEvent } from '../../../shared/types/midiEvents'
 
 interface NamedMidiPort {
   name: string | null
@@ -13,10 +15,53 @@ export function findHerculesPort<T extends NamedMidiPort>(ports: T[]): T | undef
   return ports.find((port) => port.name?.toLowerCase().includes('djcontrol instinct'))
 }
 
+function dispatchLogicalEvent(event: MidiLogicalEvent): void {
+  const store = useAppStore.getState()
+  switch (event.type) {
+    case 'padPressed':
+      store.padPressed(event.padId)
+      break
+    case 'padReleased':
+      store.padReleased(event.padId)
+      break
+    case 'channelVolumeChanged':
+      store.setChannelVolume(event.channel, event.value)
+      break
+    case 'eqChanged':
+      store.setEq(event.channel, event.band, event.value)
+      break
+    case 'crossfaderChanged':
+      store.setCrossfader(event.value)
+      break
+  }
+}
+
+let attachedInput: MIDIInput | null = null
+
+function attachMessageHandler(input: MIDIInput | undefined): void {
+  if (attachedInput && attachedInput !== input) {
+    attachedInput.onmidimessage = null
+  }
+  attachedInput = input ?? null
+
+  if (input) {
+    input.onmidimessage = (event) => {
+      if (!event.data) {
+        return
+      }
+      const parsed = parseMidiMessage(event.data)
+      if (parsed) {
+        dispatchLogicalEvent(parsed)
+      }
+    }
+  }
+}
+
 function updateConnectionFromAccess(midiAccess: MIDIAccess): void {
   const inputs = Array.from(midiAccess.inputs.values())
   const matched = findHerculesPort(inputs)
 
+  attachMessageHandler(matched)
   useAppStore
     .getState()
     .setMidiConnection(matched ? 'connected' : 'disconnected', matched?.name ?? null)
