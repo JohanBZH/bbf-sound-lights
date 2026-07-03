@@ -63,7 +63,7 @@ flowchart LR
 ### AD-2 — ControllerProfile is the single source of truth for the MIDI map [ADOPTED]
 
 - **Binds:** device adapter, audio engine, UI
-- **Prevents:** the audio engine or UI reading raw MIDI note/CC numbers directly, or a second hand-rolled mapping table diverging from the real hardware map, or two builders each re-deriving a different note-to-function assignment for the 8 fixed pads on a deck from this spine's summary diagram alone.
+- **Prevents:** the audio engine or UI reading raw MIDI note/CC numbers directly, or a second hand-rolled mapping table diverging from the real hardware map, or two builders each re-deriving a different note-to-function assignment for the 16 fixed pads on a deck from this spine's summary diagram alone.
 - **Rule:** every raw MIDI message is parsed by `ControllerProfile` and converted to a logical event (`padPressed`, `padReleased`, `channelVolumeChanged`, `eqChanged`, `crossfaderChanged`, etc.) before it touches the store. `ControllerProfile`'s note/CC-to-function table is transcribed directly and exclusively from the shipped Mixxx preset (`Hercules DJ Control Instinct.midi.xml`) as a single literal data table — never re-derived from this spine's diagram, prose, or memory. Every physical pad also gets one stable logical `PadId` (see AD-9) assigned in that same table.
 
 ### AD-3 — Store is the single mutable-state authority (unidirectional flow) [ADOPTED]
@@ -107,7 +107,7 @@ flowchart LR
 
 - **Binds:** device adapter, store, audio engine, UI, persistence
 - **Prevents:** the MIDI layer and the UI/store each inventing a different identifier shape for "which pad" (e.g. a compound `{bank, index}` object on one side vs. a flat integer on the other), which would satisfy AD-2/AD-3's action-based rules literally while still failing to integrate.
-- **Rule:** `ControllerProfile`'s literal note/CC table (AD-2) assigns each of the 20 sample-trigger pads and 4 Sampler pads a single stable `PadId` (a string literal type, not a raw MIDI note number) at the point the table is authored. Every store action, store state field, audio-engine lookup, UI prop, and preset field that refers to "a pad" uses this exact `PadId` type from `src/shared/types/` — never a raw note number, a recomputed index, or a locally-invented identifier.
+- **Rule:** `ControllerProfile`'s literal note/CC table (AD-2) assigns each of the 32 sample-trigger pads (corrected 2026-07-03 from an original count of 20 -- confirmed against real hardware, see .memlog.md) a single stable `PadId` (a string literal type, not a raw MIDI note number) at the point the table is authored. Every store action, store state field, audio-engine lookup, UI prop, and preset field that refers to "a pad" uses this exact `PadId` type from `src/shared/types/` — never a raw note number, a recomputed index, or a locally-invented identifier.
 
 ### AD-10 — LED has exactly 3 conditions, driven by one central blink scheduler [ADOPTED]
 
@@ -169,11 +169,14 @@ ControllerProfile MIDI map (Hercules DJControl Instinct, ground truth from Mixxx
 
 ```mermaid
 flowchart TD
-    subgraph Pads["20 sample-trigger pads"]
+    subgraph Pads["32 sample-trigger pads (corrected 2026-07-03 from real hardware, see .memlog.md)"]
         direction LR
-        A["4 Sampler pads\nnote 0x5-0x8\nchannel: per-pad configurable"]
-        B["Deck1 hotcue1/2 + loop\nnote 0x9-0x10\nchannel: fixed = 1"]
-        C["Deck2 hotcue1/2 + loop\nnote 0x23-0x2a\nchannel: fixed = 2"]
+        A["Deck1 sampler x4\nnote 0x5-0x8\nchannel: fixed = 1"]
+        B["Deck1 hotcue1/2 + loop x4\nnote 0x9-0x10\nchannel: fixed = 1"]
+        G["Deck1 effect x4\nnote 0x1-0x4\nchannel: fixed = 1"]
+        C["Deck2 hotcue1/2 + loop x4\nnote 0x23-0x2a\nchannel: fixed = 2"]
+        H["Deck2 sampler x4\nnote 0x1f-0x22\nchannel: fixed = 2"]
+        I["Deck2 effect x4\nnote 0x1b-0x1e\nchannel: fixed = 2"]
     end
     subgraph Mixer
         D["Ch1 volume: CC 0x36\nCh2 volume: CC 0x3b"]

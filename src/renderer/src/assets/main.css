@@ -1,10 +1,16 @@
 @import './base.css';
 
+html,
+body {
+  height: 100%;
+}
+
 body {
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   background-image: url('./wavy-lines.svg');
   background-size: cover;
   user-select: none;

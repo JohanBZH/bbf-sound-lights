@@ -15,9 +15,9 @@ This document provides the complete epic and story breakdown for Sampler, a DJ-c
 
 ### Functional Requirements
 
-FR1: User can assign an audio sample file (WAV, MP3, FLAC, or OGG) to any of the 20 sample-trigger pads via drag-and-drop or click-to-assign, using an integrated filesystem browser.
+FR1: User can assign an audio sample file (WAV, MP3, FLAC, or OGG) to any of the 32 sample-trigger pads via drag-and-drop or click-to-assign, using an integrated filesystem browser. (Corrected 2026-07-03 from an original count of 20: real-hardware testing found each deck's numbered 1-4 pad group is mode-switchable across not just Hotcue/Loop but also Sample and Effect modes, and — contradicting the original "4 dedicated Sampler pads, not tied to either deck" assumption — each deck has its OWN independent set of 4 sample pads and 4 effect pads, not a single shared bank. Per deck: 4 sampler + 4 loop + 4 hotcue + 4 effect = 16 pads × 2 decks = 32 total.)
 FR2: Each pad has an editable display name, shown in the on-screen UI.
-FR3: Each pad is assigned to channel 1 or channel 2 — the 4 dedicated Sampler pads have a per-pad configurable channel assignment; the 16 deck-hotcue/loop pads are fixed to their own deck's channel (deck 1 → channel 1, deck 2 → channel 2).
+FR3: Each pad is assigned to its own deck's channel (deck 1 → channel 1, deck 2 → channel 2) — fixed, not user-configurable. (Corrected 2026-07-03: the original "4 dedicated Sampler pads have a per-pad configurable channel assignment" no longer applies now that sampler pads are confirmed deck-specific like every other pad, not a shared/channel-agnostic bank.)
 FR4: Each pad has a configurable playback mode: one-shot-retrigger (each press starts a new overlapping instance), toggle-play-stop (press to play, press again to stop; every play always starts from the beginning, since the underlying Web Audio node can't pause/resume — there is no separate "restart" behavior to add), or loop (press to arm continuous playback, press again to stop).
 FR5: Each pad has a configurable gain trim, applied before the channel mixer stage.
 FR6: Each pad has an LED state reflected on the physical controller: off (no sample assigned), on/steady (sample assigned, not playing), or blinking (currently playing) — driven by the pad's live store state via a single central blink scheduler, never a per-pad timer.
@@ -66,7 +66,7 @@ No UX design contract exists for this project — none extracted.
 
 FR1: Epic 1 - Assign a sample file to a pad via drag-and-drop or click-to-assign
 FR2: Epic 1 - Editable pad display name
-FR3: Epic 1 - Per-pad channel assignment (fixed for deck pads, configurable for Sampler pads)
+FR3: Epic 1 - Per-pad channel assignment (fixed to each pad's own deck)
 FR4: Epic 1 - Per-pad playback mode (one-shot-retrigger / toggle-play-stop / loop)
 FR5: Epic 1 - Per-pad gain trim
 FR6: Epic 1 - Pad LED state (idle/armed/playing) reflected on hardware
@@ -88,7 +88,7 @@ NFR2 (casual latency), NFR3 (sample formats), NFR4 (Web MIDI-only I/O), NFR5 (pr
 ## Epic List
 
 ### Epic 1: Sample Pad Triggering
-Users can scaffold the app, assign samples to any of the 20 physical pads (name, channel, playback mode, gain trim), see them in an on-screen replica of the controller with an integrated file browser, and trigger playback from the hardware with LED feedback.
+Users can scaffold the app, assign samples to any of the 32 physical pads (name, channel, playback mode, gain trim), see them in an on-screen replica of the controller with an integrated file browser, and trigger playback from the hardware with LED feedback.
 **FRs covered:** FR1, FR2, FR3, FR4, FR5, FR6, FR7, FR11, FR12, FR13, FR17
 
 ### Epic 2: Channel Mixing
@@ -105,7 +105,7 @@ Users can install and run Sampler as a native app on Ubuntu (AppImage/deb), with
 
 ## Epic 1: Sample Pad Triggering
 
-Users can scaffold the app, assign samples to any of the 20 physical pads (name, channel, playback mode, gain trim), see them in an on-screen replica of the controller with an integrated file browser, and trigger playback from the hardware with LED feedback.
+Users can scaffold the app, assign samples to any of the 32 physical pads (name, channel, playback mode, gain trim), see them in an on-screen replica of the controller with an integrated file browser, and trigger playback from the hardware with LED feedback.
 
 ### Story 1.1: Project Scaffold
 
@@ -173,7 +173,7 @@ So that I can see the app's status without looking away from the screen. (FR11, 
 **Then** the app renders in a dark theme using `--color-primary: #fb5607`, `--color-secondary: #3a86ff`, and `--color-tertiary: #8338ec` as shared CSS custom properties, consumed by `PadGrid` and every UI component from this story onward — no component hardcodes its own color.
 **Given** the app is running with no samples assigned yet,
 **When** the UI renders,
-**Then** the `PadGrid` component shows all 20 sample-trigger pads (plus the 4 Sampler pads) arranged to visually mirror the physical Hercules DJControl Instinct layout, each showing an "empty" placeholder in place of a sample name and its LED indicator off (no sample assigned, per AD-10).
+**Then** the `PadGrid` component shows all 32 sample-trigger pads (4 sampler + 4 loop + 4 hotcue + 4 effect, per deck, ×2 decks) arranged as two fully-separated deck panels, each showing an "empty" placeholder in place of a sample name and its LED indicator off (no sample assigned, per AD-10).
 **Given** the store's pad state changes (assigned sample name, or its on/blinking LED condition),
 **When** a pad's store entry updates,
 **Then** the corresponding on-screen pad re-renders with the current sample name and visual LED state (off/on/blinking, AD-10), driven only by reading the store (AD-3) — never by the UI polling MIDI or audio state directly.

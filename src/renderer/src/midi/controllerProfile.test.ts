@@ -4,10 +4,10 @@ import { ALL_PAD_IDS } from '../../../shared/types/padId'
 import type { PadId } from '../../../shared/types/padId'
 
 const NOTE_TO_PAD_ID: [number, PadId][] = [
-  [0x5, 'sampler-1'],
-  [0x6, 'sampler-2'],
-  [0x7, 'sampler-3'],
-  [0x8, 'sampler-4'],
+  [0x5, 'deck1-sampler-1'],
+  [0x6, 'deck1-sampler-2'],
+  [0x7, 'deck1-sampler-3'],
+  [0x8, 'deck1-sampler-4'],
   [0x9, 'deck1-loop-in'],
   [0xa, 'deck1-reloop-exit'],
   [0xb, 'deck1-loop-out'],
@@ -16,6 +16,14 @@ const NOTE_TO_PAD_ID: [number, PadId][] = [
   [0xe, 'deck1-hotcue-2-activate'],
   [0xf, 'deck1-hotcue-1-clear'],
   [0x10, 'deck1-hotcue-2-clear'],
+  [0x1, 'deck1-effect-1'],
+  [0x2, 'deck1-effect-2'],
+  [0x3, 'deck1-effect-3'],
+  [0x4, 'deck1-effect-4'],
+  [0x1f, 'deck2-sampler-1'],
+  [0x20, 'deck2-sampler-2'],
+  [0x21, 'deck2-sampler-3'],
+  [0x22, 'deck2-sampler-4'],
   [0x23, 'deck2-loop-in'],
   [0x24, 'deck2-reloop-exit'],
   [0x25, 'deck2-loop-out'],
@@ -23,7 +31,11 @@ const NOTE_TO_PAD_ID: [number, PadId][] = [
   [0x27, 'deck2-hotcue-1-activate'],
   [0x28, 'deck2-hotcue-2-activate'],
   [0x29, 'deck2-hotcue-1-clear'],
-  [0x2a, 'deck2-hotcue-2-clear']
+  [0x2a, 'deck2-hotcue-2-clear'],
+  [0x1b, 'deck2-effect-1'],
+  [0x1c, 'deck2-effect-2'],
+  [0x1d, 'deck2-effect-3'],
+  [0x1e, 'deck2-effect-4']
 ]
 
 describe('parseMidiMessage - pad notes', () => {
@@ -45,11 +57,10 @@ describe('parseMidiMessage - pad notes', () => {
     }
   )
 
-  it('covers exactly the 20 pads in ALL_PAD_IDS with no duplicates or gaps', () => {
-    expect(NOTE_TO_PAD_ID.length).toBe(20)
-    expect(ALL_PAD_IDS.length).toBe(20)
+  it('covers exactly the pads in ALL_PAD_IDS with no duplicates or gaps', () => {
+    expect(NOTE_TO_PAD_ID.length).toBe(ALL_PAD_IDS.length)
     const mappedIds = new Set(NOTE_TO_PAD_ID.map(([, id]) => id))
-    expect(mappedIds.size).toBe(20)
+    expect(mappedIds.size).toBe(ALL_PAD_IDS.length)
     for (const id of ALL_PAD_IDS) {
       expect(mappedIds.has(id)).toBe(true)
     }

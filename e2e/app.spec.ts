@@ -1,5 +1,6 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
+import { ALL_PAD_IDS } from '../src/shared/types/padId'
 
 let app: ElectronApplication
 let page: Page
@@ -90,4 +91,9 @@ test('no page errors after MIDI wiring settles (with or without real hardware at
 
   const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
   expect(pageErrors).toEqual([])
+})
+
+test('renders one pad cell per ALL_PAD_IDS entry in the PadGrid', async () => {
+  const padCount = await page.locator('[data-testid^="pad-"]').count()
+  expect(padCount).toBe(ALL_PAD_IDS.length)
 })

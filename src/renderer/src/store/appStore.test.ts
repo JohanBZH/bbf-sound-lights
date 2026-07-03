@@ -38,11 +38,11 @@ describe('appStore', () => {
   })
 
   it('padPressed marks the pad pressed without affecting others', () => {
-    useAppStore.getState().padPressed('sampler-1')
+    useAppStore.getState().padPressed('deck1-sampler-1')
 
     const { pads } = useAppStore.getState()
-    expect(pads['sampler-1']).toEqual({ pressed: true })
-    expect(pads['sampler-2']).toEqual({ pressed: false })
+    expect(pads['deck1-sampler-1']).toEqual({ pressed: true })
+    expect(pads['deck1-sampler-2']).toEqual({ pressed: false })
   })
 
   it('padReleased marks the pad not pressed', () => {

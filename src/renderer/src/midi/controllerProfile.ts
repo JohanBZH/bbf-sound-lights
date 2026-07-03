@@ -3,16 +3,18 @@ import type { Channel, EqBand, MidiLogicalEvent } from '../../../shared/types/mi
 
 /**
  * Ground truth transcribed 2026-07-03 directly from
- * /usr/share/mixxx/controllers/Hercules DJ Control Instinct.midi.xml (Mixxx's shipped preset).
- * Every target note has duplicate 0x80/0x90 entries in that XML, and two note pairs (0xa/0xb,
- * 0x24/0x25) have Mixxx's own "key" binding swapped between the two statuses -- irrelevant here,
- * since we only use the raw (status, note) pair, never Mixxx's group/key semantics.
+ * /usr/share/mixxx/controllers/Hercules DJ Control Instinct.midi.xml (Mixxx's shipped preset),
+ * PLUS real-hardware findings for the deck 2 sample pads that Mixxx's own preset never fully
+ * mapped (see below). Every target note in the original XML has duplicate 0x80/0x90 entries,
+ * and two note pairs (0xa/0xb, 0x24/0x25) have Mixxx's own "key" binding swapped between the
+ * two statuses -- irrelevant here, since we only use the raw (status, note) pair, never Mixxx's
+ * group/key semantics.
  */
 const NOTE_TO_PAD_ID: Record<number, PadId> = {
-  0x5: 'sampler-1',
-  0x6: 'sampler-2',
-  0x7: 'sampler-3',
-  0x8: 'sampler-4',
+  0x5: 'deck1-sampler-1',
+  0x6: 'deck1-sampler-2',
+  0x7: 'deck1-sampler-3',
+  0x8: 'deck1-sampler-4',
   0x9: 'deck1-loop-in',
   0xa: 'deck1-reloop-exit',
   0xb: 'deck1-loop-out',
@@ -21,6 +23,23 @@ const NOTE_TO_PAD_ID: Record<number, PadId> = {
   0xe: 'deck1-hotcue-2-activate',
   0xf: 'deck1-hotcue-1-clear',
   0x10: 'deck1-hotcue-2-clear',
+  // Deck 1's Effect-mode pads (0x1-0x4): Mixxx maps these to EffectRack1_EffectUnit1-4 enable
+  // toggles, structurally identical single-note momentary buttons to the hotcue/loop pads --
+  // repurposed as 4 more independent sample-trigger pads, confirmed empirically 2026-07-03.
+  0x1: 'deck1-effect-1',
+  0x2: 'deck1-effect-2',
+  0x3: 'deck1-effect-3',
+  0x4: 'deck1-effect-4',
+  // Deck 2's Sample-mode pads (0x1f-0x22): real hardware sends these as note-on only (velocity
+  // 0 for release, no separate 0x80 status observed), confirmed empirically 2026-07-03 -- the
+  // Mixxx XML only documents 0x1f (mapped there to the global Sampler2, inconsistent with
+  // treating deck 2's pads as their own independent set); 0x20-0x22 aren't in the XML at all.
+  // Treated as 4 new, independent deck2-owned sample pads per product decision, not aliased to
+  // the existing deck1-sampler-* slots.
+  0x1f: 'deck2-sampler-1',
+  0x20: 'deck2-sampler-2',
+  0x21: 'deck2-sampler-3',
+  0x22: 'deck2-sampler-4',
   0x23: 'deck2-loop-in',
   0x24: 'deck2-reloop-exit',
   0x25: 'deck2-loop-out',
@@ -28,7 +47,13 @@ const NOTE_TO_PAD_ID: Record<number, PadId> = {
   0x27: 'deck2-hotcue-1-activate',
   0x28: 'deck2-hotcue-2-activate',
   0x29: 'deck2-hotcue-1-clear',
-  0x2a: 'deck2-hotcue-2-clear'
+  0x2a: 'deck2-hotcue-2-clear',
+  // Deck 2's Effect-mode pads (0x1b-0x1e): mirrors deck 1's Effect-mode pads above, mapped in
+  // Mixxx to EffectRack1_EffectUnit1-4 enable for Channel2. Confirmed empirically 2026-07-03.
+  0x1b: 'deck2-effect-1',
+  0x1c: 'deck2-effect-2',
+  0x1d: 'deck2-effect-3',
+  0x1e: 'deck2-effect-4'
 }
 
 type CcControl =
