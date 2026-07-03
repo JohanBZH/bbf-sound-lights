@@ -106,3 +106,16 @@ test('FileBrowser lists the real home directory without page errors', async () =
   const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
   expect(pageErrors).toEqual([])
 })
+
+test('selecting a pad shows its config panel with channel, mode and gain trim, without page errors', async () => {
+  await page.locator('[data-testid="pad-deck2-sampler-1"]').click()
+
+  await expect(page.locator('.pad-config-panel')).toContainText('Channel 2')
+  await expect(page.getByRole('radio', { name: /loop/i })).toBeVisible()
+  await page.getByRole('radio', { name: /loop/i }).click()
+  await expect(page.getByRole('radio', { name: /loop/i })).toBeChecked()
+  await page.getByRole('slider', { name: /gain trim/i }).fill('0.5')
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})

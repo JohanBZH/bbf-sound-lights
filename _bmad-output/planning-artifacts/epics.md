@@ -208,12 +208,9 @@ So that I can control how and where each sample plays. (FR3, FR4, FR5)
 **Given** a pad has a sample assigned,
 **When** the user opens that pad's configuration control in the UI,
 **Then** they can set gain trim (a numeric/slider control) and playback mode (one-shot-retrigger / toggle-play-stop / loop — see FR4 for exact semantics, in particular that toggle-play-stop always restarts from the beginning on each play), and the store updates accordingly.
-**Given** the pad is one of the 4 dedicated Sampler pads (notes 0x5-0x8),
+**Given** any pad (all 32 pads are deck-fixed per FR3, corrected 2026-07-03 — no pad has a user-configurable channel anymore),
 **When** the user opens its configuration,
-**Then** they can also set its channel assignment to 1 or 2.
-**Given** the pad is one of the 16 deck-hotcue/loop pads (notes 0x9-0x10 or 0x23-0x2a),
-**When** the user opens its configuration,
-**Then** no channel control is shown — its channel is fixed to its own deck (1 or 2) per AD-2/the ControllerProfile map, and the UI reflects this as read-only.
+**Then** its channel (1 or 2, derived from whether it's a `deck1-*` or `deck2-*` `PadId`) is shown as read-only information, never an editable control.
 
 ### Story 1.7: Trigger Playback from Hardware with LED Feedback
 

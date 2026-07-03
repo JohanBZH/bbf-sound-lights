@@ -33,7 +33,13 @@ describe('appStore', () => {
 
     expect(Object.keys(pads).length).toBe(ALL_PAD_IDS.length)
     for (const padId of ALL_PAD_IDS) {
-      expect(pads[padId]).toEqual({ pressed: false, filePath: null, sampleName: null })
+      expect(pads[padId]).toEqual({
+        pressed: false,
+        filePath: null,
+        sampleName: null,
+        playbackMode: 'one-shot-retrigger',
+        gainTrim: 1
+      })
     }
   })
 
@@ -87,6 +93,28 @@ describe('appStore', () => {
     expect(pad.pressed).toBe(true)
     expect(pad.filePath).toBe('/music/kick.wav')
     expect(pad.sampleName).toBe('kick')
+  })
+
+  it('setPlaybackMode updates only the given pad, preserving other fields', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+    useAppStore.getState().setPlaybackMode('deck1-sampler-1', 'loop')
+
+    const pad = useAppStore.getState().pads['deck1-sampler-1']
+    expect(pad.playbackMode).toBe('loop')
+    expect(pad.filePath).toBe('/music/kick.wav')
+    expect(pad.sampleName).toBe('kick')
+    expect(useAppStore.getState().pads['deck1-sampler-2'].playbackMode).toBe('one-shot-retrigger')
+  })
+
+  it('setGainTrim updates only the given pad, preserving other fields', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+    useAppStore.getState().setGainTrim('deck1-sampler-1', 0.5)
+
+    const pad = useAppStore.getState().pads['deck1-sampler-1']
+    expect(pad.gainTrim).toBe(0.5)
+    expect(pad.filePath).toBe('/music/kick.wav')
+    expect(pad.sampleName).toBe('kick')
+    expect(useAppStore.getState().pads['deck1-sampler-2'].gainTrim).toBe(1)
   })
 
   it('setChannelVolume updates only the given channel', () => {

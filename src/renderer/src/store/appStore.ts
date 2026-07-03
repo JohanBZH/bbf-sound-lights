@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
 import type { Channel, EqBand } from '../../../shared/types/midiEvents'
+import type { PlaybackMode } from '../../../shared/types/playbackMode'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -13,6 +14,8 @@ export interface PadState {
   pressed: boolean
   filePath: string | null
   sampleName: string | null
+  playbackMode: PlaybackMode
+  gainTrim: number
 }
 
 export interface ChannelMixerState {
@@ -29,7 +32,16 @@ export interface MixerState {
 }
 
 const initialPads: Record<PadId, PadState> = Object.fromEntries(
-  ALL_PAD_IDS.map((padId) => [padId, { pressed: false, filePath: null, sampleName: null }])
+  ALL_PAD_IDS.map((padId) => [
+    padId,
+    {
+      pressed: false,
+      filePath: null,
+      sampleName: null,
+      playbackMode: 'one-shot-retrigger',
+      gainTrim: 1
+    }
+  ])
 ) as Record<PadId, PadState>
 
 const initialChannelMixer: ChannelMixerState = {
@@ -48,6 +60,8 @@ export interface AppState {
   padReleased: (padId: PadId) => void
   assignSample: (padId: PadId, filePath: string, sampleName: string) => void
   renamePad: (padId: PadId, sampleName: string) => void
+  setPlaybackMode: (padId: PadId, mode: PlaybackMode) => void
+  setGainTrim: (padId: PadId, value: number) => void
 
   mixer: MixerState
   setChannelVolume: (channel: Channel, value: number) => void
@@ -81,6 +95,14 @@ export const useAppStore = create<AppState>()((set) => ({
   renamePad: (padId, sampleName) =>
     set((state) => ({
       pads: { ...state.pads, [padId]: { ...state.pads[padId], sampleName } }
+    })),
+  setPlaybackMode: (padId, mode) =>
+    set((state) => ({
+      pads: { ...state.pads, [padId]: { ...state.pads[padId], playbackMode: mode } }
+    })),
+  setGainTrim: (padId, value) =>
+    set((state) => ({
+      pads: { ...state.pads, [padId]: { ...state.pads[padId], gainTrim: value } }
     })),
 
   mixer: {

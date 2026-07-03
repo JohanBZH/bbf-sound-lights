@@ -66,3 +66,5 @@ export const ALL_PAD_IDS: PadId[] = [
   'deck2-effect-3',
   'deck2-effect-4'
 ]
+
+export const getPadChannel = (padId: PadId): 1 | 2 => (padId.startsWith('deck1-') ? 1 : 2)
