@@ -1,0 +1,75 @@
+import { test, expect, _electron as electron } from '@playwright/test'
+import type { ElectronApplication, Page } from 'playwright'
+
+let app: ElectronApplication
+let page: Page
+const captured: string[] = []
+
+test.beforeAll(async () => {
+  app = await electron.launch({ args: ['.'] })
+
+  app.on('window', (win) => {
+    win.on('console', (msg) => captured.push(`[console:${msg.type()}] ${msg.text()}`))
+    win.on('pageerror', (err) => captured.push(`[pageerror] ${err.message}\n${err.stack ?? ''}`))
+    win.on('requestfailed', (req) =>
+      captured.push(`[requestfailed] ${req.url()} - ${req.failure()?.errorText}`)
+    )
+  })
+
+  page = await app.firstWindow()
+  page.on('console', (msg) => captured.push(`[console:${msg.type()}] ${msg.text()}`))
+  page.on('pageerror', (err) => captured.push(`[pageerror] ${err.message}\n${err.stack ?? ''}`))
+  page.on('requestfailed', (req) =>
+    captured.push(`[requestfailed] ${req.url()} - ${req.failure()?.errorText}`)
+  )
+  await page.waitForLoadState('domcontentloaded')
+  await page.waitForTimeout(500)
+})
+
+test.afterAll(async () => {
+  console.log('\n========== CAPTURED RENDERER DIAGNOSTICS ==========')
+  console.log(captured.length > 0 ? captured.join('\n---\n') : '(nothing captured)')
+  console.log('=====================================================\n')
+  await app.close()
+})
+
+test('opens exactly one window', async () => {
+  expect(app.windows().length).toBe(1)
+})
+
+test('renderer bundle actually mounts into #root (catches file:// root-relative asset 404s)', async () => {
+  const rootHasChildren = await page.evaluate(
+    () => (document.getElementById('root')?.childElementCount ?? 0) > 0
+  )
+
+  expect(rootHasChildren).toBe(true)
+})
+
+test('renderer has no direct Node access (contextIsolation/sandbox)', async () => {
+  const hasRequire = await page.evaluate(
+    () => typeof (window as unknown as { require?: unknown }).require
+  )
+  const hasProcess = await page.evaluate(
+    () => typeof (window as unknown as { process?: unknown }).process
+  )
+
+  expect(hasRequire).toBe('undefined')
+  expect(hasProcess).toBe('undefined')
+})
+
+test('preload contextBridge exposed both electron and api globals', async () => {
+  const hasElectron = await page.evaluate(
+    () => typeof (window as unknown as { electron?: unknown }).electron
+  )
+  const hasApi = await page.evaluate(() => typeof (window as unknown as { api?: unknown }).api)
+
+  expect(hasElectron).toBe('object')
+  expect(hasApi).toBe('object')
+})
+
+test('contextBridge app:getVersion round trip resolves to a non-empty string', async () => {
+  const version = await page.evaluate(() => window.api.getVersion())
+
+  expect(typeof version).toBe('string')
+  expect(version.length).toBeGreaterThan(0)
+})

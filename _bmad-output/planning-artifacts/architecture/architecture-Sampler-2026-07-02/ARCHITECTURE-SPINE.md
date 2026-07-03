@@ -108,6 +108,18 @@ flowchart LR
 - **Prevents:** the MIDI layer and the UI/store each inventing a different identifier shape for "which pad" (e.g. a compound `{bank, index}` object on one side vs. a flat integer on the other), which would satisfy AD-2/AD-3's action-based rules literally while still failing to integrate.
 - **Rule:** `ControllerProfile`'s literal note/CC table (AD-2) assigns each of the 20 sample-trigger pads and 4 Sampler pads a single stable `PadId` (a string literal type, not a raw MIDI note number) at the point the table is authored. Every store action, store state field, audio-engine lookup, UI prop, and preset field that refers to "a pad" uses this exact `PadId` type from `src/shared/types/` — never a raw note number, a recomputed index, or a locally-invented identifier.
 
+### AD-10 — LED has exactly 3 conditions, driven by one central blink scheduler [ADOPTED]
+
+- **Binds:** device adapter, store
+- **Prevents:** the old 4-state idle/armed/playing model (which this replaces); each pad's UI or audio-engine code independently starting its own `setInterval`/blink timer, which would produce inconsistent blink rates, leaked timers on rapid pad reassignment, or two different owners of "is this pad currently blinking."
+- **Rule:** a pad's LED has exactly 3 conditions, derived purely from store state: **off** (no sample assigned), **on/steady** (sample assigned, not playing), **blinking** (sample currently playing — one-shot-retrigger while its buffer plays, toggle-play-stop while active, or loop while armed). Blinking is implemented by exactly one central LED-scheduler in the device adapter that watches store state and emits the alternating MIDI note on/off pairs at a fixed interval for every currently-playing pad — never by per-pad ad hoc timers elsewhere. The scheduler requires only standard `midi` permission (AD-7), since blinking is still plain note on/off, not sysex.
+
+### AD-11 — Every story ships with automated test coverage, enforced by CI [ADOPTED]
+
+- **Binds:** all
+- **Prevents:** a story shipping without test coverage and silently regressing a previous story's behavior — the exact failure mode a solo/small-team codebase on a public repo is most exposed to without an enforced gate.
+- **Rule:** unit tests (Vitest, co-located with the source they cover) are required for store actions, `ControllerProfile` mapping, and the audio-engine's node-lifecycle logic; Playwright end-to-end tests are required for user-facing flows that Vitest can't meaningfully cover (pad assignment via file browser, preset save/load round-trip). A GitHub Actions workflow runs lint + typecheck + the full test suite on every push and pull request; the packaging workflow (AD-8) does not run until this gate passes.
+
 ## Consistency Conventions
 
 | Concern | Convention |
@@ -115,6 +127,8 @@ flowchart LR
 | Naming (entities, files, events) | Logical MIDI-derived events are past-tense verb phrases (`padPressed`, `channelVolumeChanged`); store actions are imperative (`assignSample`, `setChannelVolume`); one `ControllerProfile` constant per physical control, named after the control's function, not its raw note/CC number. |
 | State & cross-cutting | All state mutation goes through named Zustand store actions — no ad hoc `set()` calls outside the store's own definition file. The audio engine and UI subscribe to store slices; neither calls the other or the device adapter directly. |
 | Boundary contract | Every `contextBridge`-exposed function is typed on both sides (shared `src/shared/` types) and named as a verb (`readPreset`, `writePreset`, `showOpenSampleDialog`) — no generic `invoke(channel, ...args)` escape hatch exposed to renderer code. |
+| Visual design tokens | Dark theme only; three accent colors as CSS custom properties / a shared token module: `--color-primary: #fb5607`, `--color-secondary: #3a86ff`, `--color-tertiary: #8338ec`. Established once (first UI-rendering story) and consumed everywhere else — no component defines its own one-off color. |
+| Testing | Every unit of behavior added by a story (store action, audio-engine rule, UI flow) ships with a Vitest unit test or Playwright e2e test in the same story, per AD-11 — not deferred to a later "add tests" story. |
 
 ## Stack
 
@@ -122,13 +136,17 @@ flowchart LR
 
 | Name | Version |
 | --- | --- |
-| Electron | 42.x |
-| TypeScript | 5.x [ASSUMPTION — current major, not independently web-verified this run] |
+| Electron | ^39.x [corrected 2026-07-02: this is what the official `create-electron` react-ts scaffold actually pins/installs, verified by running it — kept over npm's absolute-latest 43.0.0 since the scaffold encodes a tested-compatible pairing with electron-vite/@electron-toolkit] |
+| TypeScript | ^5.9.x [corrected 2026-07-02: npm registry absolute latest is 6.0.3, but the scaffold pins 5.9.x — kept for the same reason] |
 | React | 19.x |
 | Zustand | 5.x |
+| Vite / electron-vite | 7.x / 5.x (scaffold-pinned) |
 | electron-builder | 26.x |
 | Web MIDI API | native (Chromium, via Electron) |
 | Web Audio API | native (Chromium, via Electron) |
+| Vitest | 4.x |
+| Playwright | 1.6x |
+| GitHub Actions | CI runner (`ubuntu-24.04` pinned, not `ubuntu-latest`, for lint/typecheck/tests; `windows-latest` for the Windows package build per AD-8) |
 
 ## Structural Seed
 
@@ -177,10 +195,6 @@ erDiagram
 
 ## Deferred
 
-- **Crossfader curve** (linear vs. constant-power) — user leans linear for simplicity, not locked. Revisit when the audio engine's crossfader gain stage is implemented.
 - **Exact preset JSON schema** (field names/types within `PAD_ASSIGNMENT`, `CHANNEL_SETTINGS`) — only its required contents are locked (AD-6). Revisit in detailed spec before persistence code is written.
-- **Missing/moved sample file handling** on preset load — undecided (error, prompt to relocate, or silently unassign the pad). Revisit alongside the preset schema.
-- **Armed-pad LED behavior** (static vs. host-side blink) — hardware only exposes on/off with no documented blink primitive; a blink would require host-side timed toggling. Revisit once the LED-output path (AD-7) is implemented and real hardware feel can be judged.
-- **Testing strategy** (unit/integration coverage for `ControllerProfile`, store actions, audio graph) — not yet scoped.
 - **Auto-update and code signing** for packaged builds — not yet scoped; out of the locked functional requirements.
 - **Error/crash logging and diagnostics** (operational envelope) — no logging framework, crash-report path, or error-surface convention is chosen yet. Left open because casual-use tolerance makes this low-stakes short-term, but a whole dimension should not stay silent past the epics stage — revisit before or during the first user-facing error-handling story (e.g. missing-sample handling, above).

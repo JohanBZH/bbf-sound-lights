@@ -18,9 +18,9 @@ This document provides the complete epic and story breakdown for Sampler, a DJ-c
 FR1: User can assign an audio sample file (WAV, MP3, FLAC, or OGG) to any of the 20 sample-trigger pads via drag-and-drop or click-to-assign, using an integrated filesystem browser.
 FR2: Each pad has an editable display name, shown in the on-screen UI.
 FR3: Each pad is assigned to channel 1 or channel 2 — the 4 dedicated Sampler pads have a per-pad configurable channel assignment; the 16 deck-hotcue/loop pads are fixed to their own deck's channel (deck 1 → channel 1, deck 2 → channel 2).
-FR4: Each pad has a configurable playback mode: one-shot-retrigger, toggle-play-stop, or loop.
+FR4: Each pad has a configurable playback mode: one-shot-retrigger (each press starts a new overlapping instance), toggle-play-stop (press to play, press again to stop; every play always starts from the beginning, since the underlying Web Audio node can't pause/resume — there is no separate "restart" behavior to add), or loop (press to arm continuous playback, press again to stop).
 FR5: Each pad has a configurable gain trim, applied before the channel mixer stage.
-FR6: Each pad has an LED state — idle, armed, or playing — reflected on the physical controller via MIDI note on/off output, driven by the pad's live playback status.
+FR6: Each pad has an LED state reflected on the physical controller: off (no sample assigned), on/steady (sample assigned, not playing), or blinking (currently playing) — driven by the pad's live store state via a single central blink scheduler, never a per-pad timer.
 FR7: Pressing a physical pad triggers or stops sample playback according to its configured playback mode.
 FR8: Each channel (1 and 2) has an independently controllable volume, driven by its physical fader (CC 0x36 / 0x3b).
 FR9: Each channel has an independently controllable 3-band EQ (low/mid/high), driven by its physical EQ knobs (CC 0x37-39 / 0x3c-3e); EQ is channel-level only, never per-sample.
@@ -40,18 +40,23 @@ NFR2: Latency tolerance is casual-use grade, not pro-audio-grade — no ASIO or 
 NFR3: Supported sample formats are limited to WAV, MP3, FLAC, and OGG (all natively decodable by Electron's bundled Chromium).
 NFR4: MIDI I/O uses the Web MIDI API exclusively — MIDI in for pad/fader/EQ/crossfader input, MIDI out for LED control — with no separate native MIDI binding.
 NFR5: Renderer process runs with `contextIsolation: true` and no direct Node integration; all native OS access (file dialogs, preset file I/O) is mediated through a typed `contextBridge` API exposed from the main process.
+NFR6: Every story ships with automated test coverage (Vitest unit tests / Playwright e2e for user-facing flows), enforced by a GitHub Actions CI workflow that runs lint, typecheck, and the full test suite on every push and pull request to the public repo; the packaging workflow does not run until this gate passes.
 
 ### Additional Requirements
 
-- **Stack (locked):** Electron 42.x + TypeScript 5.x; React 19.x for UI; Zustand 5.x as the single shared state store; Web MIDI API and Web Audio API as the only MIDI/audio primitives (no third-party MIDI or audio-decode libraries).
+- **Shell (re-confirmed):** Electron, not Tauri — Tauri's Linux webview (WebKitGTK) lacks native Web MIDI support and would need a third-party Rust plugin, an unacceptable risk to the core MIDI feature on the first-shipped platform (Ubuntu). React is the UI library either way; it was never a competing choice with the shell.
+- **Stack (locked):** Electron 42.x + TypeScript 5.x; React 19.x for UI; Zustand 5.x as the single shared state store; Web MIDI API and Web Audio API as the only MIDI/audio primitives (no third-party MIDI or audio-decode libraries); Vitest 4.x + Playwright 1.6x for testing, GitHub Actions for CI.
 - **Process split (locked):** main process owns native OS access only (file dialogs, preset JSON read/write under `app.getPath('userData')/presets/*.json`) and must register `session.setPermissionRequestHandler` to grant `midi` permission at startup (not `midiSysex` — this hardware's LED output is plain note on/off and does not need sysex). Renderer owns all UI, MIDI, and Web Audio.
 - **ControllerProfile (locked):** a single typed module is the sole source of truth for the Hercules DJControl Instinct MIDI map, transcribed directly and literally from the shipped Mixxx preset (`Hercules DJ Control Instinct.midi.xml`) — never re-derived from a diagram or from memory. It assigns every pad a stable logical `PadId` used everywhere downstream (store, audio engine, UI, presets) instead of raw MIDI note numbers.
-- **Audio engine (locked):** fixed per-pad/channel signal chain — `AudioBufferSourceNode → pad gain (trim) → channel volume gain → 3×BiquadFilterNode (EQ) → crossfader-derived gain → master destination` — with mode-specific `AudioBufferSourceNode` lifecycle (fresh node per trigger for one-shot-retrigger; created-on-arm/stopped-on-disarm for toggle-play-stop and loop). Samples are decoded once into a cached `AudioBuffer` on assignment, never re-decoded per trigger. The audio engine is store-read-only with exactly one write exception: it dispatches a `padPlaybackEnded(padId)` store action when a source node's playback ends naturally, to drive the idle/armed/playing LED model.
+- **Audio engine (locked):** fixed per-pad/channel signal chain — `AudioBufferSourceNode → pad gain (trim) → channel volume gain → 3×BiquadFilterNode (EQ) → crossfader-derived gain (constant-power taper) → master destination` — with mode-specific `AudioBufferSourceNode` lifecycle (fresh, overlapping node per trigger for one-shot-retrigger; single node created-on-play/stopped-on-stop, always restarting from 0, for toggle-play-stop; created-on-arm/stopped-on-disarm for loop). Samples are decoded once into a cached `AudioBuffer` on assignment, never re-decoded per trigger. The audio engine is store-read-only with exactly one write exception: it dispatches a `padPlaybackEnded(padId)` store action when a source node's playback ends naturally, to drive the off/on/blinking LED model.
+- **LED model (locked, AD-10):** 3 conditions only — off (no sample), on/steady (loaded, idle), blinking (playing) — driven by one central blink scheduler in the device adapter watching store state, never per-pad timers. Requires only standard `midi` permission, not sysex.
 - **State (locked):** exactly one Zustand store is the live-state authority; the MIDI layer and UI mutate it only via named actions, never each other directly.
-- **Preset persistence (locked):** a shared `Preset` type (in `src/shared/types/preset.ts`) must be authored and landed once, as a blocking prerequisite, before either a preset-save or a preset-load story begins implementation — the two may not each invent their own shape.
+- **Preset persistence (locked):** a shared `Preset` type (in `src/shared/types/preset.ts`) must be authored and landed once, as a blocking prerequisite, before either a preset-save or a preset-load story begins implementation — the two may not each invent their own shape. On load, a preset referencing a missing/moved sample file surfaces one user-visible alert listing the missing file(s), loads everything else normally, and leaves the affected pad(s) unassigned (LED off).
+- **Testing & CI (locked, AD-11, NFR6):** Vitest unit tests + Playwright e2e tests, required per story; GitHub Actions runs lint/typecheck/tests on every push/PR; packaging (Epic 4) depends on this gate passing.
+- **Design tokens (locked, lightweight, not a full UX pass):** dark theme only; `--color-primary: #fb5607`, `--color-secondary: #3a86ff`, `--color-tertiary: #8338ec`, established once as shared CSS custom properties in the first UI-rendering story.
 - **Packaging (locked):** `electron-builder`, producing Linux (AppImage/deb) and Windows targets; the Windows build runs on a Windows CI runner (e.g. GitHub Actions `windows-latest`), never a Wine cross-build.
-- **Starter template (decided in this step, not by the spine):** `electron-vite` scaffolded via `create-electron` with the official `react-ts` template — pre-wires the main/preload/renderer split the spine's AD-1 already requires. Web-verified current and actively maintained as of 2026-07-02. Epic 1 / Story 1 is the scaffold-adoption story.
-- **Deferred by the architecture spine (not yet decided — may surface as open decisions within relevant stories, not blockers to epic breakdown):** crossfader curve (linear vs. constant-power, leaning linear); exact preset JSON field shapes beyond what FR14 locks; behavior when a loaded preset references a missing/moved sample file; whether the "armed" LED state blinks or stays static; error/crash logging and diagnostics approach; automated test strategy; auto-update and code signing.
+- **Starter template (decided in this step, not by the spine):** `electron-vite` scaffolded via `npm create @quick-start/electron@latest` with the official `react-ts` template — pre-wires the main/preload/renderer split the spine's AD-1 already requires. Web-verified current and actively maintained as of 2026-07-02. Correction (verified 2026-07-02): this minimal official template does **not** bundle Vitest/Playwright — those are added explicitly as part of Story 1.1, not inherited from the template. Epic 1 / Story 1 is the scaffold-adoption story.
+- **Deferred by the architecture spine (still open, not blockers):** exact preset JSON field shapes beyond what FR14 locks; error/crash logging and diagnostics approach; auto-update and code signing.
 
 ### UX Design Requirements
 
@@ -115,6 +120,12 @@ So that every later story has a working Electron + TypeScript + React app, with 
 **Then** the app builds and launches in dev mode showing a blank renderer window.
 **And** the main process has `contextIsolation: true` and no `nodeIntegration` in the renderer (AD-1), verified by the renderer having no direct access to Node/`fs` globals.
 **And** an empty typed `contextBridge` API is exposed from `src/preload/` with at least one round-trip call working end-to-end (e.g. an `app:getVersion` call), proving the boundary contract works before any real feature uses it.
+**Given** the scaffold does not include test tooling by default (the minimal official template has none),
+**When** Vitest and Playwright are added explicitly (`npm install -D vitest @vitest/ui`, `npm init playwright@latest`) and wired into `package.json` scripts (`test`, `test:e2e`),
+**Then** a trivial passing smoke test exists for each (one Vitest unit test, one Playwright test that launches the packaged-for-test app and asserts the window opens) — proving both harnesses actually run before any real feature adds coverage on top.
+**Given** the scaffold and test tooling are pushed to the public GitHub repo,
+**When** a GitHub Actions workflow is added at `.github/workflows/ci.yml`,
+**Then** it runs on every push and pull request: install deps, lint, typecheck, `vitest run`, and `playwright test`, and the workflow fails the check if any step fails.
 
 ### Story 1.2: MIDI Controller Detection & Connection
 
@@ -157,12 +168,15 @@ So that I can see the app's status without looking away from the screen. (FR11, 
 
 **Acceptance Criteria:**
 
+**Given** the app is running,
+**When** the UI's design tokens are established (per AD-10's convention row),
+**Then** the app renders in a dark theme using `--color-primary: #fb5607`, `--color-secondary: #3a86ff`, and `--color-tertiary: #8338ec` as shared CSS custom properties, consumed by `PadGrid` and every UI component from this story onward — no component hardcodes its own color.
 **Given** the app is running with no samples assigned yet,
 **When** the UI renders,
-**Then** the `PadGrid` component shows all 20 sample-trigger pads (plus the 4 Sampler pads) arranged to visually mirror the physical Hercules DJControl Instinct layout, each showing an "empty" placeholder in place of a sample name.
-**Given** the store's pad state changes (assigned sample name, or armed/playing/idle status),
+**Then** the `PadGrid` component shows all 20 sample-trigger pads (plus the 4 Sampler pads) arranged to visually mirror the physical Hercules DJControl Instinct layout, each showing an "empty" placeholder in place of a sample name and its LED indicator off (no sample assigned, per AD-10).
+**Given** the store's pad state changes (assigned sample name, or its on/blinking LED condition),
 **When** a pad's store entry updates,
-**Then** the corresponding on-screen pad re-renders with the current sample name and visual state, driven only by reading the store (AD-3) — never by the UI polling MIDI or audio state directly.
+**Then** the corresponding on-screen pad re-renders with the current sample name and visual LED state (off/on/blinking, AD-10), driven only by reading the store (AD-3) — never by the UI polling MIDI or audio state directly.
 
 ### Story 1.5: Sample Assignment via File Browser
 
@@ -193,7 +207,7 @@ So that I can control how and where each sample plays. (FR3, FR4, FR5)
 
 **Given** a pad has a sample assigned,
 **When** the user opens that pad's configuration control in the UI,
-**Then** they can set gain trim (a numeric/slider control) and playback mode (one-shot-retrigger / toggle-play-stop / loop), and the store updates accordingly.
+**Then** they can set gain trim (a numeric/slider control) and playback mode (one-shot-retrigger / toggle-play-stop / loop — see FR4 for exact semantics, in particular that toggle-play-stop always restarts from the beginning on each play), and the store updates accordingly.
 **Given** the pad is one of the 4 dedicated Sampler pads (notes 0x5-0x8),
 **When** the user opens its configuration,
 **Then** they can also set its channel assignment to 1 or 2.
@@ -211,17 +225,17 @@ So that the controller behaves like a real sampler. (FR6, FR7)
 
 **Given** a pad has a sample assigned with playback mode one-shot-retrigger,
 **When** the physical pad is pressed (`padPressed` event with its `PadId`),
-**Then** the audio engine creates a fresh `AudioBufferSourceNode` from the cached buffer, routes it through the fixed AD-4 chain (pad gain → channel volume → EQ → crossfader gain → master), and the pad's LED turns on (playing) for the duration of playback, then reverts to idle when the source's `onended` fires and dispatches `padPlaybackEnded` (the AD-3 exception).
+**Then** the audio engine creates a fresh `AudioBufferSourceNode` from the cached buffer, routes it through the fixed AD-4 chain (pad gain → channel volume → EQ → constant-power crossfader gain → master), and the pad's LED switches to blinking for the duration of playback (AD-10), then reverts to on/steady when the source's `onended` fires and dispatches `padPlaybackEnded` (the AD-3 exception) — presses that overlap a still-playing instance start an additional concurrent instance rather than cutting the first off.
 **Given** the same pad's mode is toggle-play-stop,
 **When** the pad is pressed once,
-**Then** a source node is created and kept playing (LED: playing) until pressed again, at which point it is explicitly `.stop()`ed (LED: idle).
+**Then** a source node is created starting from position 0 and kept playing (LED: blinking) until pressed again, at which point it is explicitly `.stop()`ed (LED: on/steady) — a subsequent press always starts a new node from position 0 again, since the underlying node cannot resume.
 **Given** the same pad's mode is loop,
 **When** the pad is pressed to arm it,
-**Then** a source node with `loop = true` plays continuously (LED: playing) until pressed again to disarm and `.stop()` it (LED: idle).
+**Then** a source node with `loop = true` plays continuously (LED: blinking, from the moment of arming — there is no separate "armed but not yet playing" LED condition) until pressed again to disarm and `.stop()` it (LED: on/steady).
 **Given** a pad has no sample assigned,
 **When** it is pressed,
-**Then** nothing plays and the LED stays idle (no error, no crash).
-**And** in all cases the LED state is written to the physical controller via MIDI note on/off output driven from the store's pad state (never by the audio engine writing MIDI directly).
+**Then** nothing plays and the LED stays off (no error, no crash).
+**And** in all cases the LED state (off/on/blinking, AD-10) is written to the physical controller via MIDI note on/off output from a single central blink scheduler in the device adapter, reacting to the store's pad state — never by the audio engine writing MIDI directly, and never by per-pad timers.
 
 ## Epic 2: Channel Mixing
 
@@ -268,14 +282,14 @@ So that I can mix between the two channels like a DJ mixer. (FR10)
 
 **Given** the crossfader is moved (`crossfaderChanged` event, CC 0x3a),
 **When** the store's action handling that event runs,
-**Then** the crossfader-derived gain stage (already present per AD-4, applied after each channel's EQ and before master destination) adjusts channel 1's and channel 2's relative output using a linear curve (per the spine's Deferred item — linear chosen here as the shipped default; the exact curve remains revisitable without an AD change since it's isolated to this one gain-computation function).
+**Then** the crossfader-derived gain stage (already present per AD-4, applied after each channel's EQ and before master destination) adjusts channel 1's and channel 2's relative output using a constant-power (equal-power) taper — each channel's gain follows a sin/cos (or equivalent sqrt) curve of fader position, not a straight line — so perceived loudness stays constant across the sweep.
 **And** the on-screen crossfader control updates to reflect the new position.
 **Given** the crossfader is at center,
 **When** no other volume/EQ change has occurred,
-**Then** channel 1 and channel 2 output at equal relative levels.
+**Then** channel 1 and channel 2 each output at their constant-power center-position gain (≈ -3dB attenuation relative to full, per the equal-power curve — not simply 50%), so the combined perceived loudness matches either channel alone.
 **Given** the crossfader is moved fully to one side,
 **When** playback is happening on both channels,
-**Then** the opposite channel's audible output reaches (or approaches, depending on the linear curve's endpoint behavior) silence while the selected channel remains at its set volume.
+**Then** the opposite channel's gain reaches (or approaches) silence while the selected channel reaches full gain, per the constant-power curve's endpoint behavior.
 
 ## Epic 3: Preset Management
 
@@ -322,9 +336,9 @@ So that my pad mappings and mixer settings are restored exactly as I saved them.
 **When** the user selects it in the `PresetManager` UI and confirms load,
 **Then** the main process reads the JSON file via `readPreset`, and the renderer replaces the store's pad and channel/mixer state with the preset's contents — restoring sample assignments, names, channels, playback modes, gain trims, and channel/EQ/volume levels.
 **And** every sample referenced by the preset is (re-)decoded into the `AudioBuffer` cache (AD-5) as part of the load, not lazily on first trigger.
-**Given** the preset references a sample file that no longer exists at its saved path (the previously deferred missing-file case, resolved here),
+**Given** the preset references one or more sample files that no longer exist at their saved paths,
 **When** the preset is loaded,
-**Then** that pad loads with all its other settings intact but shows as unassigned (no sample, no cached buffer) with a visible "missing sample" indicator in the UI — the load does not fail, crash, or block the rest of the preset from applying, and no exception propagates past the load action.
+**Then** every unaffected pad and setting in the preset loads normally, each affected pad loads with all its other settings intact but shows as unassigned (no sample, no cached buffer, LED off per AD-10), and the app surfaces one user-visible alert (not a silent per-pad-only indicator) listing the missing file path(s) — the load does not fail, crash, or block the rest of the preset from applying, and no exception propagates past the load action.
 
 ### Story 3.4: Manage Multiple Named Presets
 
@@ -355,8 +369,8 @@ So that I don't need a development environment to use it. (NFR1, AD-8)
 **Acceptance Criteria:**
 
 **Given** the app built in Epics 1-3 runs correctly in dev mode,
-**When** `electron-builder` is configured and run for the `linux` target,
-**Then** it produces both an AppImage and a `.deb` package from the same build.
+**When** `electron-builder` is configured and run for the `linux` target as a job in the CI workflow (Story 1.1),
+**Then** it produces both an AppImage and a `.deb` package from the same build, and this job only runs after the lint/typecheck/test job (AD-11, NFR6) has passed.
 **Given** a clean Ubuntu machine with neither Node nor the dev toolchain installed,
 **When** the AppImage is made executable and launched (or the `.deb` is installed via `apt`/`dpkg`),
 **Then** Sampler starts, detects a connected controller (Story 1.2), and all Epic 1-3 functionality works identically to dev mode.
