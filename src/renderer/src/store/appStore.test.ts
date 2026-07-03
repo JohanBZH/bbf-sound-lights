@@ -28,28 +28,65 @@ describe('appStore', () => {
     })
   })
 
-  it('initializes all pads to not pressed', () => {
+  it('initializes all pads to not pressed, no sample assigned', () => {
     const { pads } = useAppStore.getState()
 
     expect(Object.keys(pads).length).toBe(ALL_PAD_IDS.length)
     for (const padId of ALL_PAD_IDS) {
-      expect(pads[padId]).toEqual({ pressed: false })
+      expect(pads[padId]).toEqual({ pressed: false, filePath: null, sampleName: null })
     }
+  })
+
+  it('assignSample sets filePath and sampleName without affecting other pads', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+
+    const { pads } = useAppStore.getState()
+    expect(pads['deck1-sampler-1'].filePath).toBe('/music/kick.wav')
+    expect(pads['deck1-sampler-1'].sampleName).toBe('kick')
+    expect(pads['deck1-sampler-2'].filePath).toBeNull()
+  })
+
+  it('assignSample replaces a previous assignment on the same pad', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/snare.wav', 'snare')
+
+    const pad = useAppStore.getState().pads['deck1-sampler-1']
+    expect(pad.filePath).toBe('/music/snare.wav')
+    expect(pad.sampleName).toBe('snare')
+  })
+
+  it('renamePad updates only sampleName, leaving filePath untouched', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+    useAppStore.getState().renamePad('deck1-sampler-1', 'my kick')
+
+    const pad = useAppStore.getState().pads['deck1-sampler-1']
+    expect(pad.sampleName).toBe('my kick')
+    expect(pad.filePath).toBe('/music/kick.wav')
   })
 
   it('padPressed marks the pad pressed without affecting others', () => {
     useAppStore.getState().padPressed('deck1-sampler-1')
 
     const { pads } = useAppStore.getState()
-    expect(pads['deck1-sampler-1']).toEqual({ pressed: true })
-    expect(pads['deck1-sampler-2']).toEqual({ pressed: false })
+    expect(pads['deck1-sampler-1'].pressed).toBe(true)
+    expect(pads['deck1-sampler-2'].pressed).toBe(false)
   })
 
   it('padReleased marks the pad not pressed', () => {
     useAppStore.getState().padPressed('deck1-loop-in')
     useAppStore.getState().padReleased('deck1-loop-in')
 
-    expect(useAppStore.getState().pads['deck1-loop-in']).toEqual({ pressed: false })
+    expect(useAppStore.getState().pads['deck1-loop-in'].pressed).toBe(false)
+  })
+
+  it('padPressed/padReleased preserve an existing sample assignment', () => {
+    useAppStore.getState().assignSample('deck1-loop-in', '/music/kick.wav', 'kick')
+    useAppStore.getState().padPressed('deck1-loop-in')
+
+    const pad = useAppStore.getState().pads['deck1-loop-in']
+    expect(pad.pressed).toBe(true)
+    expect(pad.filePath).toBe('/music/kick.wav')
+    expect(pad.sampleName).toBe('kick')
   })
 
   it('setChannelVolume updates only the given channel', () => {

@@ -1,14 +1,30 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { initMidiConnection } from './midi/connection'
 import { useAppStore } from './store/appStore'
 import PadGrid from './ui/PadGrid'
+import FileBrowser from './ui/FileBrowser'
+import { assignSampleToPad } from './ui/assignSampleToPad'
+import type { PadId } from '../../shared/types/padId'
 
 function App(): React.JSX.Element {
   const midiConnection = useAppStore((state) => state.midiConnection)
+  const [selectedPadId, setSelectedPadId] = useState<PadId | null>(null)
 
   useEffect(() => {
     initMidiConnection()
   }, [])
+
+  const handlePadClick = (padId: PadId): void => {
+    setSelectedPadId((current) => (current === padId ? null : padId))
+  }
+
+  const handleFileClick = (filePath: string): void => {
+    if (!selectedPadId) {
+      return
+    }
+    void assignSampleToPad(selectedPadId, filePath)
+    setSelectedPadId(null)
+  }
 
   return (
     <>
@@ -17,7 +33,8 @@ function App(): React.JSX.Element {
           ? `Connected: ${midiConnection.deviceName}`
           : 'Not Connected'}
       </p>
-      <PadGrid />
+      <FileBrowser onFileClick={handleFileClick} />
+      <PadGrid selectedPadId={selectedPadId} onPadClick={handlePadClick} />
     </>
   )
 }

@@ -1,7 +1,33 @@
 import { app, shell, BrowserWindow, ipcMain, session } from 'electron'
 import { join } from 'path'
+import { promises as fs } from 'fs'
+import { homedir } from 'os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import type { DirEntry } from '../shared/types/ipc'
+
+// AD-1: main process is the only thing that touches the filesystem. Errors (missing/
+// inaccessible path) are allowed to reject the IPC call cleanly -- no special sandboxing
+// beyond that, per this app's single-user desktop threat model (see Story 1.5 Dev Notes).
+async function listDirectory(dirPath?: string): Promise<DirEntry[]> {
+  const targetPath = dirPath ?? homedir()
+  const dirents = await fs.readdir(targetPath, { withFileTypes: true })
+  return dirents.map((dirent) => ({
+    name: dirent.name,
+    path: join(targetPath, dirent.name),
+    isDirectory: dirent.isDirectory()
+  }))
+}
+
+async function readFileBytes(filePath: string): Promise<ArrayBuffer> {
+  const nodeBuffer = await fs.readFile(filePath)
+  // Buffer may be a view into a larger pooled ArrayBuffer -- slice to get exactly this
+  // file's bytes as a standalone, structured-clone-safe ArrayBuffer.
+  return nodeBuffer.buffer.slice(
+    nodeBuffer.byteOffset,
+    nodeBuffer.byteOffset + nodeBuffer.byteLength
+  )
+}
 
 // AD-7 (amended 2026-07-03): also grant 'midiSysex'. Empirically, this Electron/Chromium
 // version gates ALL Web MIDI access -- not just sysex use -- behind the 'midiSysex' permission
@@ -85,6 +111,9 @@ app.whenReady().then(() => {
   ipcMain.on('ping', () => console.log('pong'))
 
   ipcMain.handle('app:getVersion', () => app.getVersion())
+  ipcMain.handle('fs:getHomeDirectory', () => homedir())
+  ipcMain.handle('fs:listDirectory', (_event, dirPath?: string) => listDirectory(dirPath))
+  ipcMain.handle('fs:readFileBytes', (_event, filePath: string) => readFileBytes(filePath))
 
   createWindow()
 

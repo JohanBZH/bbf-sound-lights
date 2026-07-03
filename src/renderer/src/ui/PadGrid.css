@@ -58,6 +58,12 @@
   border: 1px solid var(--color-tertiary);
   background-color: var(--color-background-mute);
   min-width: 80px;
+  cursor: pointer;
+}
+
+.pad[data-selected='true'] {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary);
 }
 
 .pad-led {

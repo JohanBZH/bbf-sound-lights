@@ -11,6 +11,8 @@ export interface MidiConnectionState {
 
 export interface PadState {
   pressed: boolean
+  filePath: string | null
+  sampleName: string | null
 }
 
 export interface ChannelMixerState {
@@ -27,7 +29,7 @@ export interface MixerState {
 }
 
 const initialPads: Record<PadId, PadState> = Object.fromEntries(
-  ALL_PAD_IDS.map((padId) => [padId, { pressed: false }])
+  ALL_PAD_IDS.map((padId) => [padId, { pressed: false, filePath: null, sampleName: null }])
 ) as Record<PadId, PadState>
 
 const initialChannelMixer: ChannelMixerState = {
@@ -44,6 +46,8 @@ export interface AppState {
   pads: Record<PadId, PadState>
   padPressed: (padId: PadId) => void
   padReleased: (padId: PadId) => void
+  assignSample: (padId: PadId, filePath: string, sampleName: string) => void
+  renamePad: (padId: PadId, sampleName: string) => void
 
   mixer: MixerState
   setChannelVolume: (channel: Channel, value: number) => void
@@ -62,9 +66,22 @@ export const useAppStore = create<AppState>()((set) => ({
   setMidiConnection: (status, deviceName) => set({ midiConnection: { status, deviceName } }),
 
   pads: initialPads,
-  padPressed: (padId) => set((state) => ({ pads: { ...state.pads, [padId]: { pressed: true } } })),
+  padPressed: (padId) =>
+    set((state) => ({
+      pads: { ...state.pads, [padId]: { ...state.pads[padId], pressed: true } }
+    })),
   padReleased: (padId) =>
-    set((state) => ({ pads: { ...state.pads, [padId]: { pressed: false } } })),
+    set((state) => ({
+      pads: { ...state.pads, [padId]: { ...state.pads[padId], pressed: false } }
+    })),
+  assignSample: (padId, filePath, sampleName) =>
+    set((state) => ({
+      pads: { ...state.pads, [padId]: { ...state.pads[padId], filePath, sampleName } }
+    })),
+  renamePad: (padId, sampleName) =>
+    set((state) => ({
+      pads: { ...state.pads, [padId]: { ...state.pads[padId], sampleName } }
+    })),
 
   mixer: {
     channel1: { ...initialChannelMixer },

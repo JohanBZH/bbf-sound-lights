@@ -97,3 +97,12 @@ test('renders one pad cell per ALL_PAD_IDS entry in the PadGrid', async () => {
   const padCount = await page.locator('[data-testid^="pad-"]').count()
   expect(padCount).toBe(ALL_PAD_IDS.length)
 })
+
+test('FileBrowser lists the real home directory without page errors', async () => {
+  // Exercises the real main-process fs.readdir/homedir contextBridge round trip
+  // (Story 1.5's listDirectory/getHomeDirectory), not a mock.
+  await expect(page.locator('.file-browser-path')).not.toHaveText('')
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})

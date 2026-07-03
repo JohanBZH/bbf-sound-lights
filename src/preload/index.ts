@@ -4,7 +4,10 @@ import type { AppApi } from '../shared/types/ipc'
 
 // Custom APIs for renderer
 const api: AppApi = {
-  getVersion: () => ipcRenderer.invoke('app:getVersion')
+  getVersion: () => ipcRenderer.invoke('app:getVersion'),
+  getHomeDirectory: () => ipcRenderer.invoke('fs:getHomeDirectory'),
+  listDirectory: (dirPath) => ipcRenderer.invoke('fs:listDirectory', dirPath),
+  readFileBytes: (filePath) => ipcRenderer.invoke('fs:readFileBytes', filePath)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
