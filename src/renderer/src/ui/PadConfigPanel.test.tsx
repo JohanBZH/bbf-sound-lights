@@ -19,7 +19,8 @@ beforeEach(() => {
           filePath: '/music/kick.wav',
           sampleName: 'kick',
           playbackMode: 'one-shot-retrigger',
-          gainTrim: 1
+          gainTrim: 1,
+          playing: false
         }
       }
     }))

@@ -1,0 +1,175 @@
+import { useAppStore } from '../store/appStore'
+import type { PadState } from '../store/appStore'
+import type { MixerState } from '../store/appStore'
+import { getAudioContext } from './audioContext'
+import { getCachedSample } from './sampleCache'
+import { ALL_PAD_IDS, getPadChannel, type PadId } from '../../../shared/types/padId'
+
+const RAMP_SECONDS = 0.02
+const EQ_RANGE_DB = 48 // 0..1 maps to -24dB..+24dB, 0.5 = 0dB (neutral)
+
+interface ChannelChain {
+  volume: GainNode
+  eqLow: BiquadFilterNode
+  eqMid: BiquadFilterNode
+  eqHigh: BiquadFilterNode
+  crossfaderGain: GainNode
+}
+
+let initialized = false
+let padGainNodes: Record<PadId, GainNode> | null = null
+let channelChains: Record<1 | 2, ChannelChain> | null = null
+
+const activeNodes = new Map<PadId, AudioBufferSourceNode>()
+
+function rampParam(param: AudioParam, target: number, ctx: AudioContext): void {
+  const now = ctx.currentTime
+  param.cancelScheduledValues(now)
+  param.setValueAtTime(param.value, now)
+  param.linearRampToValueAtTime(target, now + RAMP_SECONDS)
+}
+
+function eqValueToDb(value: number): number {
+  return (value - 0.5) * EQ_RANGE_DB
+}
+
+function buildChannelChain(ctx: AudioContext): ChannelChain {
+  const volume = ctx.createGain()
+  const eqLow = ctx.createBiquadFilter()
+  eqLow.type = 'lowshelf'
+  eqLow.frequency.value = 320
+  const eqMid = ctx.createBiquadFilter()
+  eqMid.type = 'peaking'
+  eqMid.frequency.value = 1000
+  eqMid.Q.value = 1
+  const eqHigh = ctx.createBiquadFilter()
+  eqHigh.type = 'highshelf'
+  eqHigh.frequency.value = 3200
+  const crossfaderGain = ctx.createGain()
+
+  volume.connect(eqLow)
+  eqLow.connect(eqMid)
+  eqMid.connect(eqHigh)
+  eqHigh.connect(crossfaderGain)
+  crossfaderGain.connect(ctx.destination)
+
+  return { volume, eqLow, eqMid, eqHigh, crossfaderGain }
+}
+
+function applyMixerParams(mixer: MixerState): void {
+  if (!channelChains) return
+  const ctx = getAudioContext()
+  const channel1Gain = Math.cos((mixer.crossfader * Math.PI) / 2)
+  const channel2Gain = Math.sin((mixer.crossfader * Math.PI) / 2)
+
+  const specs: [1 | 2, number][] = [
+    [1, channel1Gain],
+    [2, channel2Gain]
+  ]
+  for (const [channel, crossfaderValue] of specs) {
+    const chain = channelChains[channel]
+    const mixerChannel = channel === 1 ? mixer.channel1 : mixer.channel2
+    rampParam(chain.volume.gain, mixerChannel.volume, ctx)
+    rampParam(chain.eqLow.gain, eqValueToDb(mixerChannel.eqLow), ctx)
+    rampParam(chain.eqMid.gain, eqValueToDb(mixerChannel.eqMid), ctx)
+    rampParam(chain.eqHigh.gain, eqValueToDb(mixerChannel.eqHigh), ctx)
+    rampParam(chain.crossfaderGain.gain, crossfaderValue, ctx)
+  }
+}
+
+/**
+ * Stops the pad's currently tracked node, if any, without letting it report completion --
+ * it's being cut short intentionally (retrigger or explicit stop), not ending naturally.
+ */
+function stopTrackedNode(padId: PadId): void {
+  const node = activeNodes.get(padId)
+  if (node) {
+    node.onended = null
+    activeNodes.delete(padId)
+    node.stop()
+  }
+}
+
+function createAndStartNode(padId: PadId, pad: PadState, loop: boolean): void {
+  if (!pad.filePath || !padGainNodes) return
+  const buffer = getCachedSample(pad.filePath)
+  if (!buffer) return
+
+  const ctx = getAudioContext()
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  source.connect(padGainNodes[padId])
+
+  if (loop) {
+    source.loop = true
+    source.loopStart = 0
+    source.loopEnd = buffer.duration
+  }
+
+  activeNodes.set(padId, source)
+  source.onended = () => {
+    if (activeNodes.get(padId) === source) {
+      activeNodes.delete(padId)
+      useAppStore.getState().padPlaybackEnded(padId)
+    }
+  }
+  source.start()
+}
+
+// One-shot-retrigger (amended 2026-07-03): no overlap -- each press cuts off whatever is
+// already playing on this pad and restarts from the beginning.
+function startOneShot(padId: PadId, pad: PadState): void {
+  stopTrackedNode(padId)
+  createAndStartNode(padId, pad, false)
+}
+
+function startTrackedNode(padId: PadId, pad: PadState): void {
+  createAndStartNode(padId, pad, pad.playbackMode === 'loop')
+}
+
+export function initAudioEngine(): void {
+  if (initialized) return
+  initialized = true
+
+  const ctx = getAudioContext()
+  channelChains = { 1: buildChannelChain(ctx), 2: buildChannelChain(ctx) }
+
+  const initialPads = useAppStore.getState().pads
+  padGainNodes = Object.fromEntries(
+    ALL_PAD_IDS.map((padId) => {
+      const gain = ctx.createGain()
+      gain.gain.value = initialPads[padId].gainTrim
+      gain.connect(channelChains![getPadChannel(padId)].volume)
+      return [padId, gain]
+    })
+  ) as Record<PadId, GainNode>
+
+  applyMixerParams(useAppStore.getState().mixer)
+
+  useAppStore.subscribe((state, prevState) => {
+    if (state.mixer !== prevState.mixer) {
+      applyMixerParams(state.mixer)
+    }
+
+    for (const padId of ALL_PAD_IDS) {
+      const pad = state.pads[padId]
+      const prevPad = prevState.pads[padId]
+
+      if (pad.gainTrim !== prevPad.gainTrim) {
+        rampParam(padGainNodes![padId].gain, pad.gainTrim, ctx)
+      }
+
+      if (pad.playbackMode === 'one-shot-retrigger') {
+        if (pad.pressed && !prevPad.pressed) {
+          startOneShot(padId, pad)
+        }
+      } else {
+        if (pad.playing && !prevPad.playing) {
+          startTrackedNode(padId, pad)
+        } else if (!pad.playing && prevPad.playing) {
+          stopTrackedNode(padId)
+        }
+      }
+    }
+  })
+}

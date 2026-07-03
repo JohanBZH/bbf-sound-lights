@@ -1,0 +1,62 @@
+import { useAppStore } from '../store/appStore'
+import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
+import { PAD_ID_TO_NOTE } from './controllerProfile'
+
+const LED_INTERVAL_MS = 300
+
+export type LedCondition = 'off' | 'on' | 'blinking'
+
+/**
+ * HYPOTHESIS, not yet verified against real hardware (see Story 1.7's Scope Note): a note-on
+ * on the pad's own input note number, non-zero velocity for "lit", velocity 0 for "unlit". If
+ * this turns out wrong on the real controller, this is the one function to correct -- do not
+ * duplicate the byte-construction logic anywhere else.
+ */
+export function sendPadLed(output: MIDIOutput, padId: PadId, on: boolean): void {
+  output.send([0x90, PAD_ID_TO_NOTE[padId], on ? 0x7f : 0x00])
+}
+
+export function computeLedState(pad: { filePath: string | null; playing: boolean }): LedCondition {
+  if (!pad.filePath) return 'off'
+  return pad.playing ? 'blinking' : 'on'
+}
+
+function ledFrameOn(condition: LedCondition, tick: number): boolean {
+  if (condition === 'off') return false
+  if (condition === 'on') return true
+  return tick % 2 === 0
+}
+
+let ledOutput: MIDIOutput | null = null
+let intervalId: ReturnType<typeof setInterval> | null = null
+let tick = 0
+const lastFrame = new Map<PadId, boolean>()
+
+export function setLedOutput(output: MIDIOutput | null): void {
+  ledOutput = output
+}
+
+function runTick(): void {
+  if (!ledOutput) return
+  tick += 1
+  const pads = useAppStore.getState().pads
+
+  for (const padId of ALL_PAD_IDS) {
+    const condition = computeLedState(pads[padId])
+    const frame = ledFrameOn(condition, tick)
+
+    if (condition === 'blinking' || lastFrame.get(padId) !== frame) {
+      sendPadLed(ledOutput, padId, frame)
+      lastFrame.set(padId, frame)
+    }
+  }
+}
+
+export function initLedScheduler(): void {
+  if (intervalId !== null) {
+    clearInterval(intervalId)
+  }
+  tick = 0
+  lastFrame.clear()
+  intervalId = setInterval(runTick, LED_INTERVAL_MS)
+}

@@ -38,7 +38,8 @@ describe('appStore', () => {
         filePath: null,
         sampleName: null,
         playbackMode: 'one-shot-retrigger',
-        gainTrim: 1
+        gainTrim: 1,
+        playing: false
       })
     }
   })
@@ -115,6 +116,66 @@ describe('appStore', () => {
     expect(pad.filePath).toBe('/music/kick.wav')
     expect(pad.sampleName).toBe('kick')
     expect(useAppStore.getState().pads['deck1-sampler-2'].gainTrim).toBe(1)
+  })
+
+  it('padPressed on an unassigned pad never sets playing', () => {
+    useAppStore.getState().padPressed('deck1-sampler-3')
+
+    expect(useAppStore.getState().pads['deck1-sampler-3'].playing).toBe(false)
+  })
+
+  it('padPressed on a one-shot-retrigger pad sets playing true and stays true on repeated presses', () => {
+    useAppStore.getState().assignSample('deck2-sampler-1', '/music/kick.wav', 'kick')
+
+    useAppStore.getState().padPressed('deck2-sampler-1')
+    expect(useAppStore.getState().pads['deck2-sampler-1'].playing).toBe(true)
+
+    useAppStore.getState().padPressed('deck2-sampler-1')
+    expect(useAppStore.getState().pads['deck2-sampler-1'].playing).toBe(true)
+  })
+
+  it('padPressed on a toggle-play-stop pad flips playing on each press', () => {
+    useAppStore.getState().assignSample('deck2-sampler-2', '/music/kick.wav', 'kick')
+    useAppStore.getState().setPlaybackMode('deck2-sampler-2', 'toggle-play-stop')
+
+    useAppStore.getState().padPressed('deck2-sampler-2')
+    expect(useAppStore.getState().pads['deck2-sampler-2'].playing).toBe(true)
+
+    useAppStore.getState().padPressed('deck2-sampler-2')
+    expect(useAppStore.getState().pads['deck2-sampler-2'].playing).toBe(false)
+
+    useAppStore.getState().padPressed('deck2-sampler-2')
+    expect(useAppStore.getState().pads['deck2-sampler-2'].playing).toBe(true)
+  })
+
+  it('padPressed on a loop pad flips playing (arm/disarm) on each press', () => {
+    useAppStore.getState().assignSample('deck2-sampler-3', '/music/kick.wav', 'kick')
+    useAppStore.getState().setPlaybackMode('deck2-sampler-3', 'loop')
+
+    useAppStore.getState().padPressed('deck2-sampler-3')
+    expect(useAppStore.getState().pads['deck2-sampler-3'].playing).toBe(true)
+
+    useAppStore.getState().padPressed('deck2-sampler-3')
+    expect(useAppStore.getState().pads['deck2-sampler-3'].playing).toBe(false)
+  })
+
+  it('padPlaybackEnded sets playing false without touching other fields', () => {
+    useAppStore.getState().assignSample('deck1-sampler-4', '/music/kick.wav', 'kick')
+    useAppStore.getState().padPressed('deck1-sampler-4')
+    useAppStore.getState().padPlaybackEnded('deck1-sampler-4')
+
+    const pad = useAppStore.getState().pads['deck1-sampler-4']
+    expect(pad.playing).toBe(false)
+    expect(pad.filePath).toBe('/music/kick.wav')
+    expect(pad.sampleName).toBe('kick')
+    expect(pad.playbackMode).toBe('one-shot-retrigger')
+    expect(pad.gainTrim).toBe(1)
+  })
+
+  it('padPlaybackEnded is idempotent when playing is already false', () => {
+    useAppStore.getState().padPlaybackEnded('deck1-sampler-2')
+
+    expect(useAppStore.getState().pads['deck1-sampler-2'].playing).toBe(false)
   })
 
   it('setChannelVolume updates only the given channel', () => {

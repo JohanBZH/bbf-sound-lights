@@ -1,5 +1,6 @@
 import { useAppStore } from '../store/appStore'
 import { parseMidiMessage } from './controllerProfile'
+import { setLedOutput } from './ledScheduler'
 import type { MidiLogicalEvent } from '../../../shared/types/midiEvents'
 
 interface NamedMidiPort {
@@ -65,6 +66,10 @@ function updateConnectionFromAccess(midiAccess: MIDIAccess): void {
   useAppStore
     .getState()
     .setMidiConnection(matched ? 'connected' : 'disconnected', matched?.name ?? null)
+
+  const outputs = Array.from(midiAccess.outputs.values())
+  const matchedOutput = findHerculesPort(outputs)
+  setLedOutput(matchedOutput ?? null)
 }
 
 export async function initMidiConnection(): Promise<void> {

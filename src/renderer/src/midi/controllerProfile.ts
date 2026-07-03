@@ -56,6 +56,12 @@ const NOTE_TO_PAD_ID: Record<number, PadId> = {
   0x1e: 'deck2-effect-4'
 }
 
+// Reverse of NOTE_TO_PAD_ID -- generated from it, never hand-duplicated, so the input mapping
+// and the LED-output mapping (Story 1.7) can never drift apart.
+export const PAD_ID_TO_NOTE: Record<PadId, number> = Object.fromEntries(
+  Object.entries(NOTE_TO_PAD_ID).map(([note, padId]) => [padId, Number(note)])
+) as Record<PadId, number>
+
 type CcControl =
   | { kind: 'volume'; channel: Channel }
   | { kind: 'eq'; channel: Channel; band: EqBand }

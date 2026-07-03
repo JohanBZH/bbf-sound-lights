@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseMidiMessage } from './controllerProfile'
+import { parseMidiMessage, PAD_ID_TO_NOTE } from './controllerProfile'
 import { ALL_PAD_IDS } from '../../../shared/types/padId'
 import type { PadId } from '../../../shared/types/padId'
 
@@ -121,5 +121,17 @@ describe('parseMidiMessage - mixer CCs', () => {
 describe('parseMidiMessage - unrecognized message types', () => {
   it('returns null for pitch bend or other message types', () => {
     expect(parseMidiMessage(new Uint8Array([0xe0, 0x0, 0x40]))).toBeNull()
+  })
+})
+
+describe('PAD_ID_TO_NOTE', () => {
+  it('has exactly one entry per PadId', () => {
+    expect(Object.keys(PAD_ID_TO_NOTE).length).toBe(ALL_PAD_IDS.length)
+  })
+
+  it('is the exact reverse of NOTE_TO_PAD_ID for every pad', () => {
+    for (const [note, padId] of NOTE_TO_PAD_ID) {
+      expect(PAD_ID_TO_NOTE[padId]).toBe(note)
+    }
   })
 })

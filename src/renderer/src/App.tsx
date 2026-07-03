@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { initMidiConnection } from './midi/connection'
+import { initAudioEngine } from './audio/audioEngine'
+import { initLedScheduler } from './midi/ledScheduler'
 import { useAppStore } from './store/appStore'
 import PadGrid from './ui/PadGrid'
 import FileBrowser from './ui/FileBrowser'
@@ -12,6 +14,8 @@ function App(): React.JSX.Element {
   const [selectedPadId, setSelectedPadId] = useState<PadId | null>(null)
 
   useEffect(() => {
+    initAudioEngine()
+    initLedScheduler()
     initMidiConnection()
   }, [])
 

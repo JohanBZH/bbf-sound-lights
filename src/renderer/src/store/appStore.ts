@@ -16,6 +16,7 @@ export interface PadState {
   sampleName: string | null
   playbackMode: PlaybackMode
   gainTrim: number
+  playing: boolean
 }
 
 export interface ChannelMixerState {
@@ -39,7 +40,8 @@ const initialPads: Record<PadId, PadState> = Object.fromEntries(
       filePath: null,
       sampleName: null,
       playbackMode: 'one-shot-retrigger',
-      gainTrim: 1
+      gainTrim: 1,
+      playing: false
     }
   ])
 ) as Record<PadId, PadState>
@@ -62,6 +64,7 @@ export interface AppState {
   renamePad: (padId: PadId, sampleName: string) => void
   setPlaybackMode: (padId: PadId, mode: PlaybackMode) => void
   setGainTrim: (padId: PadId, value: number) => void
+  padPlaybackEnded: (padId: PadId) => void
 
   mixer: MixerState
   setChannelVolume: (channel: Channel, value: number) => void
@@ -81,9 +84,17 @@ export const useAppStore = create<AppState>()((set) => ({
 
   pads: initialPads,
   padPressed: (padId) =>
-    set((state) => ({
-      pads: { ...state.pads, [padId]: { ...state.pads[padId], pressed: true } }
-    })),
+    set((state) => {
+      const pad = state.pads[padId]
+      const nextPlaying = pad.filePath
+        ? pad.playbackMode === 'one-shot-retrigger'
+          ? true
+          : !pad.playing
+        : false
+      return {
+        pads: { ...state.pads, [padId]: { ...pad, pressed: true, playing: nextPlaying } }
+      }
+    }),
   padReleased: (padId) =>
     set((state) => ({
       pads: { ...state.pads, [padId]: { ...state.pads[padId], pressed: false } }
@@ -103,6 +114,10 @@ export const useAppStore = create<AppState>()((set) => ({
   setGainTrim: (padId, value) =>
     set((state) => ({
       pads: { ...state.pads, [padId]: { ...state.pads[padId], gainTrim: value } }
+    })),
+  padPlaybackEnded: (padId) =>
+    set((state) => ({
+      pads: { ...state.pads, [padId]: { ...state.pads[padId], playing: false } }
     })),
 
   mixer: {
