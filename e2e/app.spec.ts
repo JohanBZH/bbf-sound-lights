@@ -73,3 +73,12 @@ test('contextBridge app:getVersion round trip resolves to a non-empty string', a
   expect(typeof version).toBe('string')
   expect(version.length).toBeGreaterThan(0)
 })
+
+test('shows a well-formed MIDI status (Not Connected, or Connected with a device name)', async () => {
+  // Whether this shows "Not Connected" or "Connected: <device>" legitimately depends on
+  // whether a real Hercules DJControl Instinct happens to be plugged into the machine
+  // running this test -- CI never has one attached, but a developer's local machine might.
+  // Confirmed 2026-07-03: real hardware connects and is correctly named end-to-end, including
+  // through this exact Playwright-launched production build.
+  await expect(page.getByTestId('midi-status')).toHaveText(/^(Not Connected|Connected: .+)$/)
+})

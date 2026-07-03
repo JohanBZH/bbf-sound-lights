@@ -1,7 +1,29 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, session } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+
+// AD-7 (amended 2026-07-03): also grant 'midiSysex'. Empirically, this Electron/Chromium
+// version gates ALL Web MIDI access -- not just sysex use -- behind the 'midiSysex' permission
+// check: navigator.requestMIDIAccess() called with no options (sysex defaults to false) still
+// only ever triggers a 'midiSysex' permission check, never a plain 'midi' one. Denying
+// 'midiSysex' breaks basic MIDI I/O entirely. This hardware still never sends sysex bytes --
+// granting the permission is a platform gate requirement, not a functional capability we use.
+// Electron requires BOTH the request and check handlers registered for Web MIDI to work at all
+// -- the request handler alone is not sufficient (verified 2026-07-03).
+function isGrantedMidiPermission(permission: string): boolean {
+  return permission === 'midi' || permission === 'midiSysex'
+}
+
+function registerMidiPermissionHandlers(): void {
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(isGrantedMidiPermission(permission))
+  })
+
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    return isGrantedMidiPermission(permission)
+  })
+}
 
 function createWindow(): void {
   // Create the browser window.
@@ -47,6 +69,8 @@ function createWindow(): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
+  registerMidiPermissionHandlers()
+
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 

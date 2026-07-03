@@ -46,7 +46,7 @@ NFR6: Every story ships with automated test coverage (Vitest unit tests / Playwr
 
 - **Shell (re-confirmed):** Electron, not Tauri — Tauri's Linux webview (WebKitGTK) lacks native Web MIDI support and would need a third-party Rust plugin, an unacceptable risk to the core MIDI feature on the first-shipped platform (Ubuntu). React is the UI library either way; it was never a competing choice with the shell.
 - **Stack (locked):** Electron 42.x + TypeScript 5.x; React 19.x for UI; Zustand 5.x as the single shared state store; Web MIDI API and Web Audio API as the only MIDI/audio primitives (no third-party MIDI or audio-decode libraries); Vitest 4.x + Playwright 1.6x for testing, GitHub Actions for CI.
-- **Process split (locked):** main process owns native OS access only (file dialogs, preset JSON read/write under `app.getPath('userData')/presets/*.json`) and must register `session.setPermissionRequestHandler` to grant `midi` permission at startup (not `midiSysex` — this hardware's LED output is plain note on/off and does not need sysex). Renderer owns all UI, MIDI, and Web Audio.
+- **Process split (locked):** main process owns native OS access only (file dialogs, preset JSON read/write under `app.getPath('userData')/presets/*.json`) and must register **both** `session.setPermissionRequestHandler` and `session.setPermissionCheckHandler` to grant **both** `midi` and `midiSysex` permission at startup (corrected 2026-07-03: this Electron/Chromium version gates all Web MIDI access behind the `midiSysex` check regardless of actual sysex use — see AD-7). Renderer owns all UI, MIDI, and Web Audio.
 - **ControllerProfile (locked):** a single typed module is the sole source of truth for the Hercules DJControl Instinct MIDI map, transcribed directly and literally from the shipped Mixxx preset (`Hercules DJ Control Instinct.midi.xml`) — never re-derived from a diagram or from memory. It assigns every pad a stable logical `PadId` used everywhere downstream (store, audio engine, UI, presets) instead of raw MIDI note numbers.
 - **Audio engine (locked):** fixed per-pad/channel signal chain — `AudioBufferSourceNode → pad gain (trim) → channel volume gain → 3×BiquadFilterNode (EQ) → crossfader-derived gain (constant-power taper) → master destination` — with mode-specific `AudioBufferSourceNode` lifecycle (fresh, overlapping node per trigger for one-shot-retrigger; single node created-on-play/stopped-on-stop, always restarting from 0, for toggle-play-stop; created-on-arm/stopped-on-disarm for loop). Samples are decoded once into a cached `AudioBuffer` on assignment, never re-decoded per trigger. The audio engine is store-read-only with exactly one write exception: it dispatches a `padPlaybackEnded(padId)` store action when a source node's playback ends naturally, to drive the off/on/blinking LED model.
 - **LED model (locked, AD-10):** 3 conditions only — off (no sample), on/steady (loaded, idle), blinking (playing) — driven by one central blink scheduler in the device adapter watching store state, never per-pad timers. Requires only standard `midi` permission, not sysex.
@@ -137,12 +137,12 @@ So that I know the app is ready to receive input from my hardware. (FR17)
 
 **Given** the app is running and a Hercules DJControl Instinct is connected via USB,
 **When** the renderer calls `navigator.requestMIDIAccess()`,
-**Then** the main process's `session.setPermissionRequestHandler` (AD-7) grants `midi` access without a visible OS-level prompt blocking the app.
+**Then** the main process's permission handlers (AD-7: both `midi` and `midiSysex` granted) let it resolve without a visible OS-level prompt blocking the app.
 **And** the app matches the connected MIDI input/output device by name to the Hercules DJControl Instinct and shows a "Connected" status in the UI.
 **Given** no matching device is connected,
 **When** the app starts or the device is unplugged,
 **Then** the UI shows a "Not Connected" status instead of silently failing.
-**And** no `midiSysex` permission is requested, per the corrected AD-7 (LED output on this hardware is plain note on/off).
+**And** the app never sends sysex messages regardless of the permission being granted (AD-7 — LED output on this hardware is plain note on/off; the `midiSysex` grant is a platform gate requirement, not a used capability).
 
 ### Story 1.3: ControllerProfile MIDI Map
 

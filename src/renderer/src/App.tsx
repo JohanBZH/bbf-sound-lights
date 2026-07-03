@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
 import Versions from './components/Versions'
 import electronLogo from './assets/electron.svg'
+import { initMidiConnection } from './midi/connection'
+import { useAppStore } from './store/appStore'
 
 function App(): React.JSX.Element {
   const ipcHandle = (): void => window.electron.ipcRenderer.send('ping')
   const [appVersion, setAppVersion] = useState<string | null>(null)
+  const midiConnection = useAppStore((state) => state.midiConnection)
 
   useEffect(() => {
     window.api.getVersion().then(setAppVersion)
+    initMidiConnection()
   }, [])
 
   return (
@@ -36,6 +40,11 @@ function App(): React.JSX.Element {
       <Versions></Versions>
       <p className="app-version" data-testid="app-version">
         Sampler v{appVersion ?? '…'}
+      </p>
+      <p className="midi-status" data-testid="midi-status">
+        {midiConnection.status === 'connected'
+          ? `Connected: ${midiConnection.deviceName}`
+          : 'Not Connected'}
       </p>
     </>
   )
