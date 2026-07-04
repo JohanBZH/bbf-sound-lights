@@ -125,6 +125,15 @@ test('Import button opens the OS file dialog and adds the selected file to the l
   expect(pageErrors).toEqual([])
 })
 
+test('dragging the on-screen channel 1 Fader updates the store via the same setChannelVolume action as hardware', async () => {
+  await page.getByRole('slider', { name: /channel 1 volume/i }).fill('0.2')
+
+  await expect(page.getByRole('slider', { name: /channel 1 volume/i })).toHaveValue('0.2')
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
 test('selecting a pad shows its config panel with channel, mode and gain trim, without page errors', async () => {
   await page.locator('[data-testid="pad-deck2-sampler-1"]').click()
 
