@@ -163,11 +163,30 @@ test('saving a preset under a fresh name writes it for real, listable via getImp
 })
 
 test('loading the just-saved preset via the real UI/IPC round trip does not crash the app', async () => {
-  const select = page.locator('select[aria-label="Load preset"]')
-  await expect(select.locator('option').first()).toBeAttached()
+  const row = page.locator('[data-testid^="preset-row-"]').first()
+  await expect(row).toBeAttached()
+  await row.click()
 
   await page.getByRole('button', { name: /^load preset$/i }).click()
   await page.waitForTimeout(300)
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
+test('deleting a preset via the real UI/IPC round trip removes it from the list', async () => {
+  const presetName = `e2e-test-preset-delete-me-${Date.now()}`
+  await page.getByRole('textbox', { name: /preset name/i }).fill(presetName)
+  await page.getByRole('button', { name: /save preset/i }).click()
+
+  const row = page.getByTestId(`preset-row-${presetName}`)
+  await expect(row).toBeAttached()
+  await row.click()
+
+  page.once('dialog', (dialog) => void dialog.accept())
+  await page.getByRole('button', { name: /delete preset/i }).click()
+
+  await expect(row).not.toBeAttached()
 
   const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
   expect(pageErrors).toEqual([])

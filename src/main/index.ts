@@ -7,7 +7,7 @@ import icon from '../../resources/icon.png?asset'
 import type { DirEntry } from '../shared/types/ipc'
 import type { ImportedFile } from '../shared/types/importedFile'
 import type { Preset } from '../shared/types/preset'
-import { readPreset, writePreset, listPresets } from './presetStore'
+import { readPreset, writePreset, listPresets, deletePreset } from './presetStore'
 
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
 
@@ -184,6 +184,7 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('preset:read', (_event, name: string) => readPreset(presetsDir(), name))
   ipcMain.handle('preset:list', () => listPresets(presetsDir()))
+  ipcMain.handle('preset:delete', (_event, name: string) => deletePreset(presetsDir(), name))
 
   createWindow()
 

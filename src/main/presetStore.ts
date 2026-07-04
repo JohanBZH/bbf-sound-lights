@@ -29,6 +29,17 @@ export async function readPreset(presetsDir: string, name: string): Promise<Pres
   }
 }
 
+export async function deletePreset(presetsDir: string, name: string): Promise<void> {
+  try {
+    await fs.unlink(presetFilePath(presetsDir, name))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return
+    }
+    throw error
+  }
+}
+
 export async function listPresets(presetsDir: string): Promise<string[]> {
   try {
     const entries = await fs.readdir(presetsDir, { withFileTypes: true })

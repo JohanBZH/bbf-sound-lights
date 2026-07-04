@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from 'vitest'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { readPreset, writePreset, listPresets } from './presetStore'
+import { readPreset, writePreset, listPresets, deletePreset } from './presetStore'
 import type { Preset } from '../shared/types/preset'
 import { ALL_PAD_IDS } from '../shared/types/padId'
 
@@ -84,5 +84,28 @@ describe('presetStore', () => {
 
     const loaded = await readPreset(dir, 'my-set')
     expect(loaded?.mixer.crossfader).toBe(0.1)
+  })
+
+  it('deletePreset removes an existing preset so it no longer appears in listPresets', async () => {
+    const dir = await makeTempPresetsDir()
+    await writePreset(dir, 'alpha', samplePreset)
+    await writePreset(dir, 'beta', samplePreset)
+
+    await deletePreset(dir, 'alpha')
+
+    expect(await listPresets(dir)).toEqual(['beta'])
+    expect(await readPreset(dir, 'alpha')).toBeNull()
+  })
+
+  it('deletePreset does not throw for a name that was never written', async () => {
+    const dir = await makeTempPresetsDir()
+
+    await expect(deletePreset(dir, 'does-not-exist')).resolves.toBeUndefined()
+  })
+
+  it('deletePreset does not throw when the presets directory does not exist yet', async () => {
+    await expect(
+      deletePreset(join(tmpdir(), 'sampler-presets-never-created'), 'anything')
+    ).resolves.toBeUndefined()
   })
 })

@@ -13,7 +13,8 @@ const api: AppApi = {
   addImportedFiles: (filePaths) => ipcRenderer.invoke('library:addImportedFiles', filePaths),
   writePreset: (name, preset) => ipcRenderer.invoke('preset:write', name, preset),
   readPreset: (name) => ipcRenderer.invoke('preset:read', name),
-  listPresets: () => ipcRenderer.invoke('preset:list')
+  listPresets: () => ipcRenderer.invoke('preset:list'),
+  deletePreset: (name) => ipcRenderer.invoke('preset:delete', name)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

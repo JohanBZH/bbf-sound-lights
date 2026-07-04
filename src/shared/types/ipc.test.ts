@@ -11,7 +11,8 @@ const api: AppApi = {
   addImportedFiles: () => Promise.resolve([]),
   writePreset: () => Promise.resolve(),
   readPreset: () => Promise.resolve(null),
-  listPresets: () => Promise.resolve([])
+  listPresets: () => Promise.resolve([]),
+  deletePreset: () => Promise.resolve()
 }
 
 describe('AppApi', () => {
@@ -32,9 +33,10 @@ describe('AppApi', () => {
     expect(typeof api.addImportedFiles).toBe('function')
   })
 
-  it('is satisfied by an object exposing the preset read/write/list methods', () => {
+  it('is satisfied by an object exposing the preset read/write/list/delete methods', () => {
     expect(typeof api.writePreset).toBe('function')
     expect(typeof api.readPreset).toBe('function')
     expect(typeof api.listPresets).toBe('function')
+    expect(typeof api.deletePreset).toBe('function')
   })
 })

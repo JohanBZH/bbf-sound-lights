@@ -18,4 +18,5 @@ export interface AppApi {
   writePreset(name: string, preset: Preset): Promise<void>
   readPreset(name: string): Promise<Preset | null>
   listPresets(): Promise<string[]>
+  deletePreset(name: string): Promise<void>
 }
