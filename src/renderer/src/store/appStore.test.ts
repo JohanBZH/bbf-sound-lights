@@ -37,7 +37,7 @@ describe('appStore', () => {
         pressed: false,
         filePath: null,
         sampleName: null,
-        playbackMode: 'one-shot-retrigger',
+        playbackMode: 'toggle-play-stop',
         gainTrim: 1,
         playing: false
       })
@@ -104,7 +104,7 @@ describe('appStore', () => {
     expect(pad.playbackMode).toBe('loop')
     expect(pad.filePath).toBe('/music/kick.wav')
     expect(pad.sampleName).toBe('kick')
-    expect(useAppStore.getState().pads['deck1-sampler-2'].playbackMode).toBe('one-shot-retrigger')
+    expect(useAppStore.getState().pads['deck1-sampler-2'].playbackMode).toBe('toggle-play-stop')
   })
 
   it('setGainTrim updates only the given pad, preserving other fields', () => {
@@ -126,6 +126,7 @@ describe('appStore', () => {
 
   it('padPressed on a one-shot-retrigger pad sets playing true and stays true on repeated presses', () => {
     useAppStore.getState().assignSample('deck2-sampler-1', '/music/kick.wav', 'kick')
+    useAppStore.getState().setPlaybackMode('deck2-sampler-1', 'one-shot-retrigger')
 
     useAppStore.getState().padPressed('deck2-sampler-1')
     expect(useAppStore.getState().pads['deck2-sampler-1'].playing).toBe(true)
@@ -168,7 +169,7 @@ describe('appStore', () => {
     expect(pad.playing).toBe(false)
     expect(pad.filePath).toBe('/music/kick.wav')
     expect(pad.sampleName).toBe('kick')
-    expect(pad.playbackMode).toBe('one-shot-retrigger')
+    expect(pad.playbackMode).toBe('toggle-play-stop')
     expect(pad.gainTrim).toBe(1)
   })
 

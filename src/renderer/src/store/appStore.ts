@@ -39,7 +39,7 @@ const initialPads: Record<PadId, PadState> = Object.fromEntries(
       pressed: false,
       filePath: null,
       sampleName: null,
-      playbackMode: 'one-shot-retrigger',
+      playbackMode: 'toggle-play-stop',
       gainTrim: 1,
       playing: false
     }
