@@ -1,5 +1,4 @@
 import './assets/main.css'
-import './assets/tokens.css'
 
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'

@@ -1,10 +1,13 @@
-import { app, shell, BrowserWindow, ipcMain, session } from 'electron'
-import { join } from 'path'
+import { app, shell, BrowserWindow, ipcMain, session, dialog } from 'electron'
+import { join, basename } from 'path'
 import { promises as fs } from 'fs'
 import { homedir } from 'os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import type { DirEntry } from '../shared/types/ipc'
+import type { ImportedFile } from '../shared/types/importedFile'
+
+const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
 
 // AD-1: main process is the only thing that touches the filesystem. Errors (missing/
 // inaccessible path) are allowed to reject the IPC call cleanly -- no special sandboxing
@@ -29,6 +32,50 @@ async function readFileBytes(filePath: string): Promise<ArrayBuffer> {
   )
 }
 
+// Sample import library: a flat JSON file under userData, main-process-owned (same
+// persistence pattern already locked for presets, AD-6) -- no SQL needed for a list this
+// small; sorting/filtering happens client-side in the renderer.
+function importedFilesPath(): string {
+  return join(app.getPath('userData'), 'imported-files.json')
+}
+
+async function readImportedFiles(): Promise<ImportedFile[]> {
+  try {
+    const raw = await fs.readFile(importedFilesPath(), 'utf-8')
+    return JSON.parse(raw) as ImportedFile[]
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return []
+    }
+    throw error
+  }
+}
+
+async function addImportedFiles(filePaths: string[]): Promise<ImportedFile[]> {
+  const existing = await readImportedFiles()
+  const existingPaths = new Set(existing.map((file) => file.path))
+  const additions: ImportedFile[] = filePaths
+    .filter((filePath) => !existingPaths.has(filePath))
+    .map((filePath) => ({
+      path: filePath,
+      name: basename(filePath),
+      importedAt: new Date().toISOString()
+    }))
+
+  const updated = [...existing, ...additions]
+  await fs.mkdir(app.getPath('userData'), { recursive: true })
+  await fs.writeFile(importedFilesPath(), JSON.stringify(updated, null, 2), 'utf-8')
+  return updated
+}
+
+async function showOpenAudioFileDialog(window: BrowserWindow): Promise<string[]> {
+  const result = await dialog.showOpenDialog(window, {
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Audio', extensions: AUDIO_EXTENSIONS }]
+  })
+  return result.canceled ? [] : result.filePaths
+}
+
 // AD-7 (amended 2026-07-03): also grant 'midiSysex'. Empirically, this Electron/Chromium
 // version gates ALL Web MIDI access -- not just sysex use -- behind the 'midiSysex' permission
 // check: navigator.requestMIDIAccess() called with no options (sysex defaults to false) still
@@ -51,9 +98,11 @@ function registerMidiPermissionHandlers(): void {
   })
 }
 
+let mainWindow: BrowserWindow | null = null
+
 function createWindow(): void {
   // Create the browser window.
-  const mainWindow = new BrowserWindow({
+  const window = new BrowserWindow({
     width: 900,
     height: 670,
     show: false,
@@ -73,11 +122,11 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  window.on('ready-to-show', () => {
+    window.show()
   })
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
+  window.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
@@ -85,10 +134,12 @@ function createWindow(): void {
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    window.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    window.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  mainWindow = window
 }
 
 // This method will be called when Electron has finished
@@ -114,6 +165,14 @@ app.whenReady().then(() => {
   ipcMain.handle('fs:getHomeDirectory', () => homedir())
   ipcMain.handle('fs:listDirectory', (_event, dirPath?: string) => listDirectory(dirPath))
   ipcMain.handle('fs:readFileBytes', (_event, filePath: string) => readFileBytes(filePath))
+  ipcMain.handle('library:getImportedFiles', () => readImportedFiles())
+  ipcMain.handle('library:addImportedFiles', (_event, filePaths: string[]) =>
+    addImportedFiles(filePaths)
+  )
+  ipcMain.handle('dialog:showOpenAudioFileDialog', (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+    return window ? showOpenAudioFileDialog(window) : Promise.resolve([])
+  })
 
   createWindow()
 

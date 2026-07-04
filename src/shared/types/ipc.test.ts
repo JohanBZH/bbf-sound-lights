@@ -5,7 +5,10 @@ const api: AppApi = {
   getVersion: () => Promise.resolve('0.1.0'),
   getHomeDirectory: () => Promise.resolve('/home/user'),
   listDirectory: () => Promise.resolve([]),
-  readFileBytes: () => Promise.resolve(new ArrayBuffer(0))
+  readFileBytes: () => Promise.resolve(new ArrayBuffer(0)),
+  showOpenAudioFileDialog: () => Promise.resolve([]),
+  getImportedFiles: () => Promise.resolve([]),
+  addImportedFiles: () => Promise.resolve([])
 }
 
 describe('AppApi', () => {
@@ -18,5 +21,11 @@ describe('AppApi', () => {
     expect(typeof api.getHomeDirectory).toBe('function')
     expect(typeof api.listDirectory).toBe('function')
     expect(typeof api.readFileBytes).toBe('function')
+  })
+
+  it('is satisfied by an object exposing the sample-import library methods', () => {
+    expect(typeof api.showOpenAudioFileDialog).toBe('function')
+    expect(typeof api.getImportedFiles).toBe('function')
+    expect(typeof api.addImportedFiles).toBe('function')
   })
 })

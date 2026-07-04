@@ -4,7 +4,7 @@ import { initAudioEngine } from './audio/audioEngine'
 import { initLedScheduler } from './midi/ledScheduler'
 import { useAppStore } from './store/appStore'
 import PadGrid from './ui/PadGrid'
-import FileBrowser from './ui/FileBrowser'
+import SampleLibrary from './ui/SampleLibrary'
 import PadConfigPanel from './ui/PadConfigPanel'
 import { assignSampleToPad } from './ui/assignSampleToPad'
 import type { PadId } from '../../shared/types/padId'
@@ -38,7 +38,7 @@ function App(): React.JSX.Element {
           ? `Connected: ${midiConnection.deviceName}`
           : 'Not Connected'}
       </p>
-      <FileBrowser onFileClick={handleFileClick} />
+      <SampleLibrary onFileClick={handleFileClick} />
       <PadConfigPanel padId={selectedPadId} />
       <PadGrid selectedPadId={selectedPadId} onPadClick={handlePadClick} />
     </>

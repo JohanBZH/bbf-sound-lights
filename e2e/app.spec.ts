@@ -98,10 +98,28 @@ test('renders one pad cell per ALL_PAD_IDS entry in the PadGrid', async () => {
   expect(padCount).toBe(ALL_PAD_IDS.length)
 })
 
-test('FileBrowser lists the real home directory without page errors', async () => {
-  // Exercises the real main-process fs.readdir/homedir contextBridge round trip
-  // (Story 1.5's listDirectory/getHomeDirectory), not a mock.
-  await expect(page.locator('.file-browser-path')).not.toHaveText('')
+test('SampleLibrary loads the real (empty, on a fresh profile) imported-files list without page errors', async () => {
+  // Exercises the real main-process JSON-file round trip (library:getImportedFiles), not a mock.
+  await expect(page.locator('.sample-library')).toBeVisible()
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
+test('Import button opens the OS file dialog and adds the selected file to the library', async () => {
+  // Playwright can't drive the native OS file picker, so we stub dialog.showOpenDialog in the
+  // main process for this one interaction -- everything downstream (the real IPC round trip
+  // through addImportedFiles' JSON persistence) still runs for real.
+  await app.evaluate(async ({ dialog }, filePath) => {
+    dialog.showOpenDialog = (async () => ({
+      canceled: false,
+      filePaths: [filePath]
+    })) as typeof dialog.showOpenDialog
+  }, __filename)
+
+  await page.getByRole('button', { name: /import/i }).click()
+
+  await expect(page.getByText('app.spec.ts')).toBeVisible()
 
   const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
   expect(pageErrors).toEqual([])
