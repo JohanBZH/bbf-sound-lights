@@ -1,4 +1,5 @@
 import type { ImportedFile } from './importedFile'
+import type { Preset } from './preset'
 
 export interface DirEntry {
   name: string
@@ -14,4 +15,7 @@ export interface AppApi {
   showOpenAudioFileDialog(): Promise<string[]>
   getImportedFiles(): Promise<ImportedFile[]>
   addImportedFiles(filePaths: string[]): Promise<ImportedFile[]>
+  writePreset(name: string, preset: Preset): Promise<void>
+  readPreset(name: string): Promise<Preset | null>
+  listPresets(): Promise<string[]>
 }

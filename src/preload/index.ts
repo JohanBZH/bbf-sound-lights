@@ -10,7 +10,10 @@ const api: AppApi = {
   readFileBytes: (filePath) => ipcRenderer.invoke('fs:readFileBytes', filePath),
   showOpenAudioFileDialog: () => ipcRenderer.invoke('dialog:showOpenAudioFileDialog'),
   getImportedFiles: () => ipcRenderer.invoke('library:getImportedFiles'),
-  addImportedFiles: (filePaths) => ipcRenderer.invoke('library:addImportedFiles', filePaths)
+  addImportedFiles: (filePaths) => ipcRenderer.invoke('library:addImportedFiles', filePaths),
+  writePreset: (name, preset) => ipcRenderer.invoke('preset:write', name, preset),
+  readPreset: (name) => ipcRenderer.invoke('preset:read', name),
+  listPresets: () => ipcRenderer.invoke('preset:list')
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

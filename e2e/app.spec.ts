@@ -143,6 +143,20 @@ test('turning the on-screen channel 2 High EQKnob updates the store via the same
   expect(pageErrors).toEqual([])
 })
 
+test('saving a preset under a fresh name writes it for real, listable via getImportedFiles-style IPC round trip', async () => {
+  const presetName = `e2e-test-preset-${Date.now()}`
+
+  await page.getByRole('textbox', { name: /preset name/i }).fill(presetName)
+  await page.getByRole('button', { name: /save preset/i }).click()
+
+  await expect
+    .poll(() => page.evaluate((name) => window.api.listPresets().then((names) => names.includes(name)), presetName))
+    .toBe(true)
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
 test('dragging the on-screen Crossfader updates the store via the same setCrossfader action as hardware', async () => {
   await page.getByRole('slider', { name: /crossfader/i }).fill('0.75')
 

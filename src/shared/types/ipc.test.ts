@@ -8,7 +8,10 @@ const api: AppApi = {
   readFileBytes: () => Promise.resolve(new ArrayBuffer(0)),
   showOpenAudioFileDialog: () => Promise.resolve([]),
   getImportedFiles: () => Promise.resolve([]),
-  addImportedFiles: () => Promise.resolve([])
+  addImportedFiles: () => Promise.resolve([]),
+  writePreset: () => Promise.resolve(),
+  readPreset: () => Promise.resolve(null),
+  listPresets: () => Promise.resolve([])
 }
 
 describe('AppApi', () => {
@@ -27,5 +30,11 @@ describe('AppApi', () => {
     expect(typeof api.showOpenAudioFileDialog).toBe('function')
     expect(typeof api.getImportedFiles).toBe('function')
     expect(typeof api.addImportedFiles).toBe('function')
+  })
+
+  it('is satisfied by an object exposing the preset read/write/list methods', () => {
+    expect(typeof api.writePreset).toBe('function')
+    expect(typeof api.readPreset).toBe('function')
+    expect(typeof api.listPresets).toBe('function')
   })
 })

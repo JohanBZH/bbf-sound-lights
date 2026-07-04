@@ -5,6 +5,7 @@ import { initLedScheduler } from './midi/ledScheduler'
 import { useAppStore } from './store/appStore'
 import PadGrid from './ui/PadGrid'
 import SampleLibrary from './ui/SampleLibrary'
+import PresetManager from './ui/PresetManager'
 import PadConfigPanel from './ui/PadConfigPanel'
 import Fader from './ui/Fader'
 import EQKnob from './ui/EQKnob'
@@ -52,6 +53,7 @@ function App(): React.JSX.Element {
           : 'Not Connected'}
       </p>
       <SampleLibrary onFileClick={handleFileClick} />
+      <PresetManager />
       <PadConfigPanel padId={selectedPadId} />
       <div className="flex items-start gap-4">
         <div className="flex items-start gap-2">

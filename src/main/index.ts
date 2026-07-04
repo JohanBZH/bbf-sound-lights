@@ -6,8 +6,14 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import type { DirEntry } from '../shared/types/ipc'
 import type { ImportedFile } from '../shared/types/importedFile'
+import type { Preset } from '../shared/types/preset'
+import { readPreset, writePreset, listPresets } from './presetStore'
 
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
+
+function presetsDir(): string {
+  return join(app.getPath('userData'), 'presets')
+}
 
 // AD-1: main process is the only thing that touches the filesystem. Errors (missing/
 // inaccessible path) are allowed to reject the IPC call cleanly -- no special sandboxing
@@ -173,6 +179,11 @@ app.whenReady().then(() => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
     return window ? showOpenAudioFileDialog(window) : Promise.resolve([])
   })
+  ipcMain.handle('preset:write', (_event, name: string, preset: Preset) =>
+    writePreset(presetsDir(), name, preset)
+  )
+  ipcMain.handle('preset:read', (_event, name: string) => readPreset(presetsDir(), name))
+  ipcMain.handle('preset:list', () => listPresets(presetsDir()))
 
   createWindow()
 
