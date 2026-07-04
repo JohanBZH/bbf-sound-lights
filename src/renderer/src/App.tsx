@@ -7,14 +7,23 @@ import PadGrid from './ui/PadGrid'
 import SampleLibrary from './ui/SampleLibrary'
 import PadConfigPanel from './ui/PadConfigPanel'
 import Fader from './ui/Fader'
+import EQKnob from './ui/EQKnob'
+import Crossfader from './ui/Crossfader'
 import { assignSampleToPad } from './ui/assignSampleToPad'
 import type { PadId } from '../../shared/types/padId'
+import type { EqBand } from '../../shared/types/midiEvents'
+
+const EQ_BANDS: EqBand[] = ['high', 'mid', 'low']
+
+const eqBandKey = (band: EqBand): 'eqHigh' | 'eqMid' | 'eqLow' =>
+  band === 'high' ? 'eqHigh' : band === 'mid' ? 'eqMid' : 'eqLow'
 
 function App(): React.JSX.Element {
   const midiConnection = useAppStore((state) => state.midiConnection)
-  const channel1Volume = useAppStore((state) => state.mixer.channel1.volume)
-  const channel2Volume = useAppStore((state) => state.mixer.channel2.volume)
+  const mixer = useAppStore((state) => state.mixer)
   const setChannelVolume = useAppStore((state) => state.setChannelVolume)
+  const setEq = useAppStore((state) => state.setEq)
+  const setCrossfader = useAppStore((state) => state.setCrossfader)
   const [selectedPadId, setSelectedPadId] = useState<PadId | null>(null)
 
   useEffect(() => {
@@ -45,18 +54,45 @@ function App(): React.JSX.Element {
       <SampleLibrary onFileClick={handleFileClick} />
       <PadConfigPanel padId={selectedPadId} />
       <div className="flex items-start gap-4">
-        <Fader
-          channel={1}
-          value={channel1Volume}
-          onChange={(value) => setChannelVolume(1, value)}
-        />
+        <div className="flex items-start gap-2">
+          <Fader
+            channel={1}
+            value={mixer.channel1.volume}
+            onChange={(value) => setChannelVolume(1, value)}
+          />
+          <div className="flex flex-col gap-2">
+            {EQ_BANDS.map((band) => (
+              <EQKnob
+                key={band}
+                channel={1}
+                band={band}
+                value={mixer.channel1[eqBandKey(band)]}
+                onChange={(value) => setEq(1, band, value)}
+              />
+            ))}
+          </div>
+        </div>
         <PadGrid selectedPadId={selectedPadId} onPadClick={handlePadClick} />
-        <Fader
-          channel={2}
-          value={channel2Volume}
-          onChange={(value) => setChannelVolume(2, value)}
-        />
+        <div className="flex items-start gap-2">
+          <div className="flex flex-col gap-2">
+            {EQ_BANDS.map((band) => (
+              <EQKnob
+                key={band}
+                channel={2}
+                band={band}
+                value={mixer.channel2[eqBandKey(band)]}
+                onChange={(value) => setEq(2, band, value)}
+              />
+            ))}
+          </div>
+          <Fader
+            channel={2}
+            value={mixer.channel2.volume}
+            onChange={(value) => setChannelVolume(2, value)}
+          />
+        </div>
       </div>
+      <Crossfader value={mixer.crossfader} onChange={setCrossfader} />
     </>
   )
 }

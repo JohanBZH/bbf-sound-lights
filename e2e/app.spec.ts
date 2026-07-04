@@ -134,6 +134,24 @@ test('dragging the on-screen channel 1 Fader updates the store via the same setC
   expect(pageErrors).toEqual([])
 })
 
+test('turning the on-screen channel 2 High EQKnob updates the store via the same setEq action as hardware', async () => {
+  await page.getByRole('slider', { name: /channel 2 high eq/i }).fill('0.1')
+
+  await expect(page.getByRole('slider', { name: /channel 2 high eq/i })).toHaveValue('0.1')
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
+test('dragging the on-screen Crossfader updates the store via the same setCrossfader action as hardware', async () => {
+  await page.getByRole('slider', { name: /crossfader/i }).fill('0.75')
+
+  await expect(page.getByRole('slider', { name: /crossfader/i })).toHaveValue('0.75')
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
 test('selecting a pad shows its config panel with channel, mode and gain trim, without page errors', async () => {
   await page.locator('[data-testid="pad-deck2-sampler-1"]').click()
 

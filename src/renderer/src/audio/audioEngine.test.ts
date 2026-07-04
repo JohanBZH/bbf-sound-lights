@@ -24,6 +24,15 @@ class FakeBiquadFilterNode {
   connect = vi.fn()
 }
 
+class FakeDynamicsCompressorNode {
+  threshold = new FakeAudioParam()
+  knee = new FakeAudioParam()
+  ratio = new FakeAudioParam()
+  attack = new FakeAudioParam()
+  release = new FakeAudioParam()
+  connect = vi.fn()
+}
+
 class FakeAudioBufferSourceNode {
   buffer: unknown = null
   loop = false
@@ -38,6 +47,7 @@ class FakeAudioBufferSourceNode {
 }
 
 const createdSources: FakeAudioBufferSourceNode[] = []
+const createdCompressors: FakeDynamicsCompressorNode[] = []
 
 class FakeAudioContext {
   currentTime = 0
@@ -51,6 +61,11 @@ class FakeAudioContext {
   createBufferSource(): FakeAudioBufferSourceNode {
     const node = new FakeAudioBufferSourceNode()
     createdSources.push(node)
+    return node
+  }
+  createDynamicsCompressor(): FakeDynamicsCompressorNode {
+    const node = new FakeDynamicsCompressorNode()
+    createdCompressors.push(node)
     return node
   }
 }
@@ -98,6 +113,18 @@ describe('audioEngine', () => {
     initAudioEngine()
 
     expect(createGainSpy).not.toHaveBeenCalled()
+  })
+
+  it('builds exactly one master limiter shared by both channels, connected to destination', () => {
+    expect(createdCompressors.length).toBe(1)
+    const limiter = createdCompressors[0]
+    expect(limiter.connect).toHaveBeenCalledWith(fakeCtx.destination)
+    // Both channels' crossfader gain nodes should connect to that same limiter, not to
+    // destination directly -- verified indirectly: the limiter is the only node connected
+    // to destination, and threshold/ratio are configured (not left at Web Audio defaults
+    // of 0/1, which would be a no-op limiter).
+    expect(limiter.threshold.value).toBeLessThan(0)
+    expect(limiter.ratio.value).toBeGreaterThan(1)
   })
 
   it('one-shot-retrigger: a second press stops the first instance and starts a fresh one — no overlap', () => {

@@ -6,7 +6,10 @@ import { getCachedSample } from './sampleCache'
 import { ALL_PAD_IDS, getPadChannel, type PadId } from '../../../shared/types/padId'
 
 const RAMP_SECONDS = 0.02
-const EQ_RANGE_DB = 48 // 0..1 maps to -24dB..+24dB, 0.5 = 0dB (neutral)
+// Amended 2026-07-04: was +/-24dB, which stacked with 2 channels summing at the destination
+// caused hard digital clipping (heard as "noise"/loss of precision) well before either knob
+// reached its extreme. +/-12dB matches a typical DJ mixer's EQ range and leaves real headroom.
+const EQ_RANGE_DB = 24 // 0..1 maps to -12dB..+12dB, 0.5 = 0dB (neutral)
 
 interface ChannelChain {
   volume: GainNode
@@ -19,6 +22,7 @@ interface ChannelChain {
 let initialized = false
 let padGainNodes: Record<PadId, GainNode> | null = null
 let channelChains: Record<1 | 2, ChannelChain> | null = null
+let masterLimiter: DynamicsCompressorNode | null = null
 
 const activeNodes = new Map<PadId, AudioBufferSourceNode>()
 
@@ -33,7 +37,7 @@ function eqValueToDb(value: number): number {
   return (value - 0.5) * EQ_RANGE_DB
 }
 
-function buildChannelChain(ctx: AudioContext): ChannelChain {
+function buildChannelChain(ctx: AudioContext, destination: AudioNode): ChannelChain {
   const volume = ctx.createGain()
   const eqLow = ctx.createBiquadFilter()
   eqLow.type = 'lowshelf'
@@ -51,7 +55,7 @@ function buildChannelChain(ctx: AudioContext): ChannelChain {
   eqLow.connect(eqMid)
   eqMid.connect(eqHigh)
   eqHigh.connect(crossfaderGain)
-  crossfaderGain.connect(ctx.destination)
+  crossfaderGain.connect(destination)
 
   return { volume, eqLow, eqMid, eqHigh, crossfaderGain }
 }
@@ -132,7 +136,23 @@ export function initAudioEngine(): void {
   initialized = true
 
   const ctx = getAudioContext()
-  channelChains = { 1: buildChannelChain(ctx), 2: buildChannelChain(ctx) }
+  // Master limiter (amended 2026-07-04): both channels previously connected straight to
+  // ctx.destination, which hard-clips (audible as harsh noise, not a soft/analog-style
+  // saturation) the instant summed peaks exceed 0dBFS -- easy to hit once EQ boost and/or
+  // multiple pads on one channel stack up. A shared compressor acts as a safety limiter
+  // catching that before it becomes audible clipping.
+  masterLimiter = ctx.createDynamicsCompressor()
+  masterLimiter.threshold.value = -6
+  masterLimiter.knee.value = 6
+  masterLimiter.ratio.value = 12
+  masterLimiter.attack.value = 0.003
+  masterLimiter.release.value = 0.15
+  masterLimiter.connect(ctx.destination)
+
+  channelChains = {
+    1: buildChannelChain(ctx, masterLimiter),
+    2: buildChannelChain(ctx, masterLimiter)
+  }
 
   const initialPads = useAppStore.getState().pads
   padGainNodes = Object.fromEntries(
