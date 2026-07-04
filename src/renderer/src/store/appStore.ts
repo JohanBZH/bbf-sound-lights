@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
 import type { Channel, EqBand } from '../../../shared/types/midiEvents'
 import type { PlaybackMode } from '../../../shared/types/playbackMode'
+import type { PresetPadEntry } from '../../../shared/types/preset'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -65,6 +66,7 @@ export interface AppState {
   setPlaybackMode: (padId: PadId, mode: PlaybackMode) => void
   setGainTrim: (padId: PadId, value: number) => void
   padPlaybackEnded: (padId: PadId) => void
+  loadPreset: (pads: Record<PadId, PresetPadEntry>, mixer: MixerState) => void
 
   mixer: MixerState
   setChannelVolume: (channel: Channel, value: number) => void
@@ -118,6 +120,16 @@ export const useAppStore = create<AppState>()((set) => ({
   padPlaybackEnded: (padId) =>
     set((state) => ({
       pads: { ...state.pads, [padId]: { ...state.pads[padId], playing: false } }
+    })),
+  loadPreset: (pads, mixer) =>
+    set(() => ({
+      pads: Object.fromEntries(
+        (Object.entries(pads) as [PadId, PresetPadEntry][]).map(([padId, entry]) => [
+          padId,
+          { ...entry, pressed: false, playing: false }
+        ])
+      ) as Record<PadId, PadState>,
+      mixer
     })),
 
   mixer: {

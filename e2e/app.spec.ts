@@ -150,8 +150,24 @@ test('saving a preset under a fresh name writes it for real, listable via getImp
   await page.getByRole('button', { name: /save preset/i }).click()
 
   await expect
-    .poll(() => page.evaluate((name) => window.api.listPresets().then((names) => names.includes(name)), presetName))
+    .poll(() =>
+      page.evaluate(
+        (name) => window.api.listPresets().then((names) => names.includes(name)),
+        presetName
+      )
+    )
     .toBe(true)
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
+test('loading the just-saved preset via the real UI/IPC round trip does not crash the app', async () => {
+  const select = page.locator('select[aria-label="Load preset"]')
+  await expect(select.locator('option').first()).toBeAttached()
+
+  await page.getByRole('button', { name: /^load preset$/i }).click()
+  await page.waitForTimeout(300)
 
   const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
   expect(pageErrors).toEqual([])

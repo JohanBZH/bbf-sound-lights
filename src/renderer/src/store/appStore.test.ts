@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { useAppStore } from './appStore'
 import { ALL_PAD_IDS } from '../../../shared/types/padId'
+import type { PresetPadEntry } from '../../../shared/types/preset'
 
 describe('appStore', () => {
   it('starts disconnected with no device name', () => {
@@ -200,5 +201,54 @@ describe('appStore', () => {
     useAppStore.getState().setCrossfader(0.1)
 
     expect(useAppStore.getState().mixer.crossfader).toBe(0.1)
+  })
+
+  it('loadPreset replaces every pad and the full mixer, resetting pressed/playing to false', () => {
+    useAppStore.setState((state) => ({
+      pads: {
+        ...state.pads,
+        'deck2-hotcue-1-clear': {
+          ...state.pads['deck2-hotcue-1-clear'],
+          playing: false,
+          pressed: false
+        }
+      }
+    }))
+    useAppStore.getState().assignSample('deck2-hotcue-1-clear', '/music/kick.wav', 'kick')
+    useAppStore.getState().setPlaybackMode('deck2-hotcue-1-clear', 'toggle-play-stop')
+    useAppStore.getState().padPressed('deck2-hotcue-1-clear')
+    expect(useAppStore.getState().pads['deck2-hotcue-1-clear'].playing).toBe(true)
+
+    const presetPads = Object.fromEntries(
+      ALL_PAD_IDS.map((padId) => [
+        padId,
+        {
+          filePath: `/presets/${padId}.wav`,
+          sampleName: padId,
+          playbackMode: 'loop' as const,
+          gainTrim: 0.42
+        }
+      ])
+    ) as Record<(typeof ALL_PAD_IDS)[number], PresetPadEntry>
+    const presetMixer = {
+      channel1: { volume: 0.11, eqHigh: 0.2, eqMid: 0.3, eqLow: 0.4 },
+      channel2: { volume: 0.55, eqHigh: 0.6, eqMid: 0.7, eqLow: 0.8 },
+      crossfader: 0.9
+    }
+
+    useAppStore.getState().loadPreset(presetPads, presetMixer)
+
+    const state = useAppStore.getState()
+    expect(state.mixer).toEqual(presetMixer)
+    for (const padId of ALL_PAD_IDS) {
+      expect(state.pads[padId]).toEqual({
+        filePath: `/presets/${padId}.wav`,
+        sampleName: padId,
+        playbackMode: 'loop',
+        gainTrim: 0.42,
+        pressed: false,
+        playing: false
+      })
+    }
   })
 })
