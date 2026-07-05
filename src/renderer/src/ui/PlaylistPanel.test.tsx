@@ -147,6 +147,37 @@ describe('PlaylistPanel', () => {
     expect(screen.getByRole('slider', { name: /seek/i })).toBeDisabled()
   })
 
+  it('clicking the sort button reorders the queue by name, toggling direction on each click', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    const rowsInOrder = (): string[] =>
+      screen.getAllByTestId(/^queue-track-row-\d+$/).map((row) => row.textContent ?? '')
+
+    await user.click(screen.getByRole('button', { name: /sort by name/i }))
+    expect(rowsInOrder()[0]).toContain('kick')
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/kick.wav' },
+      { filePath: '/music/snare.mp3' }
+    ])
+
+    await user.click(screen.getByRole('button', { name: /sort by name/i }))
+    expect(rowsInOrder()[0]).toContain('snare')
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/snare.mp3' },
+      { filePath: '/music/kick.wav' }
+    ])
+  })
+
+  it('the track list scrolls independently when it overflows the available space', () => {
+    render(<PlaylistPanel channel={1} />)
+
+    const scrollContainer = screen.getByTestId('queue-track-row-0').closest('table')
+      ?.parentElement as HTMLElement
+    expect(scrollContainer).toHaveClass('overflow-auto')
+    expect(scrollContainer).toHaveClass('min-h-0')
+  })
+
   it('opens the save dialog and writes the current channel queue as a named playlist', async () => {
     const user = userEvent.setup()
     render(<PlaylistPanel channel={1} />)

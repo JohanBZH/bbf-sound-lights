@@ -4,6 +4,7 @@ import type { Channel, EqBand } from '../../../shared/types/midiEvents'
 import type { PlaybackMode } from '../../../shared/types/playbackMode'
 import type { PresetPadEntry } from '../../../shared/types/preset'
 import type { DeckMode } from '../../../shared/types/deckMode'
+import { trackName } from '../lib/trackName'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -100,6 +101,7 @@ export interface AppState {
   loadQueueTracks: (channel: Channel, tracks: PlaylistQueueTrack[]) => void
   addQueueTrack: (channel: Channel, filePath: string) => void
   removeQueueTrack: (channel: Channel, index: number) => void
+  sortQueueTracksByName: (channel: Channel, direction: 'asc' | 'desc') => void
   setQueueFocus: (channel: Channel, index: number | null) => void
   moveQueueFocus: (channel: Channel, delta: number) => void
   focusFirstQueueTrack: (channel: Channel) => void
@@ -213,6 +215,26 @@ export const useAppStore = create<AppState>()((set) => ({
       const playing = playingIndex === null ? false : queue.playing
 
       return { [queueKey(channel)]: { tracks, focusIndex, playingIndex, playing } }
+    }),
+  // Re-orders the actual queue (not just how it's displayed) -- unlike SampleLibrary's
+  // display-only sort, track order here IS the playback order (next/previous, autoplay),
+  // so a view-only sort would desync from focus/playingIndex. Both indices are remapped to
+  // keep following the same track object after the reorder.
+  sortQueueTracksByName: (channel, direction) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      const focusedTrack = queue.focusIndex !== null ? queue.tracks[queue.focusIndex] : null
+      const playingTrack = queue.playingIndex !== null ? queue.tracks[queue.playingIndex] : null
+
+      const tracks = [...queue.tracks].sort((a, b) => {
+        const comparison = trackName(a.filePath).localeCompare(trackName(b.filePath))
+        return direction === 'asc' ? comparison : -comparison
+      })
+
+      const focusIndex = focusedTrack ? tracks.indexOf(focusedTrack) : null
+      const playingIndex = playingTrack ? tracks.indexOf(playingTrack) : null
+
+      return { [queueKey(channel)]: { ...queue, tracks, focusIndex, playingIndex } }
     }),
   setQueueFocus: (channel, index) =>
     set((state) => ({

@@ -1,21 +1,16 @@
 import { useState } from 'react'
-import { Pause, Play, Save, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Pause, Play, Save, Trash2 } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import { seek } from '../audio/trackPlayer'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
+import { trackName } from '../lib/trackName'
 import SaveNameDialog from './SaveNameDialog'
 import type { Channel } from '../../../shared/types/midiEvents'
 import type { Playlist } from '../../../shared/types/playlist'
 
 interface PlaylistPanelProps {
   channel: Channel
-}
-
-function trackName(filePath: string): string {
-  const fileName = filePath.split('/').pop() ?? filePath
-  const dotIndex = fileName.lastIndexOf('.')
-  return dotIndex > 0 ? fileName.slice(0, dotIndex) : fileName
 }
 
 function formatDuration(seconds: number | undefined): string {
@@ -35,7 +30,14 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const togglePlayStop = useAppStore((state) => state.togglePlayStop)
   const removeQueueTrack = useAppStore((state) => state.removeQueueTrack)
   const addQueueTrack = useAppStore((state) => state.addQueueTrack)
+  const sortQueueTracksByName = useAppStore((state) => state.sortQueueTracksByName)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
+
+  const handleSort = (): void => {
+    sortQueueTracksByName(channel, sortDirection)
+    setSortDirection((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+  }
 
   const playingTrack = queue.playingIndex !== null ? queue.tracks[queue.playingIndex] : undefined
   const duration = playingTrack ? trackDurations[playingTrack.filePath] : undefined
@@ -90,59 +92,74 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
         <span className="text-sm font-semibold text-primary">
           Playlist {channel === 1 ? 'A' : 'B'}
         </span>
-        <Button type="button" size="sm" onClick={() => setDialogOpen(true)}>
-          <Save />
-          Save
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={
+              sortDirection === 'asc' ? 'Sort by name ascending' : 'Sort by name descending'
+            }
+            onClick={handleSort}
+          >
+            {sortDirection === 'asc' ? <ArrowDown /> : <ArrowUp />}
+          </Button>
+          <Button type="button" size="sm" onClick={() => setDialogOpen(true)}>
+            <Save />
+            Save
+          </Button>
+        </div>
       </div>
 
-      <table className="w-full flex-1 overflow-auto text-left text-sm">
-        <tbody>
-          {queue.tracks.map((track, index) => {
-            const isFocused = queue.focusIndex === index
-            const isPlaying = queue.playingIndex === index
-            return (
-              <tr
-                key={`${track.filePath}-${index}`}
-                data-testid={`queue-track-row-${index}`}
-                data-focused={isFocused}
-                data-playing={isPlaying}
-                tabIndex={0}
-                onClick={() => setQueueFocus(channel, index)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Delete' || event.key === 'Backspace') {
-                    removeQueueTrack(channel, index)
-                  }
-                }}
-                className={cn(
-                  'cursor-pointer rounded-md hover:bg-white/10',
-                  isFocused && 'ring-1 ring-primary/50',
-                  isPlaying && 'bg-secondary/20 text-secondary'
-                )}
-              >
-                <td className="px-2 py-1.5">{trackName(track.filePath)}</td>
-                <td className="px-2 py-1.5 text-text-muted">
-                  {formatDuration(trackDurations[track.filePath])}
-                </td>
-                <td className="w-4 px-2 py-1.5 text-text-muted">
-                  <button
-                    type="button"
-                    aria-label={`Remove ${trackName(track.filePath)}`}
-                    data-testid={`queue-track-row-${index}-remove`}
-                    onClick={(event) => {
-                      event.stopPropagation()
+      <div className="min-h-0 flex-1 overflow-auto">
+        <table className="w-full text-left text-sm">
+          <tbody>
+            {queue.tracks.map((track, index) => {
+              const isFocused = queue.focusIndex === index
+              const isPlaying = queue.playingIndex === index
+              return (
+                <tr
+                  key={`${track.filePath}-${index}`}
+                  data-testid={`queue-track-row-${index}`}
+                  data-focused={isFocused}
+                  data-playing={isPlaying}
+                  tabIndex={0}
+                  onClick={() => setQueueFocus(channel, index)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Delete' || event.key === 'Backspace') {
                       removeQueueTrack(channel, index)
-                    }}
-                    className="hover:text-text"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+                    }
+                  }}
+                  className={cn(
+                    'cursor-pointer rounded-md hover:bg-white/10',
+                    isFocused && 'ring-1 ring-primary/50',
+                    isPlaying && 'bg-secondary/20 text-secondary'
+                  )}
+                >
+                  <td className="px-2 py-1.5">{trackName(track.filePath)}</td>
+                  <td className="px-2 py-1.5 text-text-muted">
+                    {formatDuration(trackDurations[track.filePath])}
+                  </td>
+                  <td className="w-4 px-2 py-1.5 text-text-muted">
+                    <button
+                      type="button"
+                      aria-label={`Remove ${trackName(track.filePath)}`}
+                      data-testid={`queue-track-row-${index}-remove`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        removeQueueTrack(channel, index)
+                      }}
+                      className="hover:text-text"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
 
       <input
         type="range"

@@ -394,6 +394,68 @@ describe('appStore', () => {
     expect(useAppStore.getState().queue1.playing).toBe(false)
   })
 
+  it('sortQueueTracksByName reorders tracks alphabetically by display name, ascending', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [
+        { filePath: '/music/charlie.mp3' },
+        { filePath: '/music/alpha.mp3' },
+        { filePath: '/music/bravo.mp3' }
+      ])
+
+    useAppStore.getState().sortQueueTracksByName(1, 'asc')
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/alpha.mp3' },
+      { filePath: '/music/bravo.mp3' },
+      { filePath: '/music/charlie.mp3' }
+    ])
+  })
+
+  it('sortQueueTracksByName reorders descending when asked', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/alpha.mp3' }, { filePath: '/music/bravo.mp3' }])
+
+    useAppStore.getState().sortQueueTracksByName(1, 'desc')
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/bravo.mp3' },
+      { filePath: '/music/alpha.mp3' }
+    ])
+  })
+
+  it('sortQueueTracksByName keeps focus/playingIndex pointed at the same track after reordering', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/charlie.mp3' }, { filePath: '/music/alpha.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().sortQueueTracksByName(1, 'asc')
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/alpha.mp3' },
+      { filePath: '/music/charlie.mp3' }
+    ])
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('sortQueueTracksByName only affects the given channel', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(2, [{ filePath: '/music/zeta.mp3' }, { filePath: '/music/alpha.mp3' }])
+
+    useAppStore.getState().sortQueueTracksByName(1, 'asc')
+
+    expect(useAppStore.getState().queue2.tracks).toEqual([
+      { filePath: '/music/zeta.mp3' },
+      { filePath: '/music/alpha.mp3' }
+    ])
+  })
+
   it('setQueueFocus sets which track has focus without touching playback', () => {
     useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
     useAppStore.getState().setQueueFocus(1, 0)
