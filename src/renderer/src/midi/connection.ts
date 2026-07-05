@@ -40,6 +40,9 @@ function dispatchLogicalEvent(event: MidiLogicalEvent): void {
     case 'queueFocusMoved':
       store.moveQueueFocus(event.channel, event.delta)
       break
+    case 'queueFocusFirstPressed':
+      store.focusFirstQueueTrack(event.channel)
+      break
   }
 }
 
@@ -56,6 +59,17 @@ function attachMessageHandler(input: MIDIInput | undefined): void {
       if (!event.data) {
         return
       }
+      // Uncomment to capture raw bytes for a not-yet-mapped hardware button/knob: run
+      // `npm run dev`, watch the console, press/turn the control on real hardware, then
+      // transcribe the logged (status, data1, data2) triple into controllerProfile.ts.
+      // Left commented out by default -- every mixer/EQ move fires continuously, so leaving
+      // this active in normal use floods the console.
+      // console.log(
+      //   '[midi raw]',
+      //   Array.from(event.data)
+      //     .map((byte) => `0x${byte.toString(16)}`)
+      //     .join(' ')
+      // )
       const parsed = parseMidiMessage(event.data)
       if (parsed) {
         dispatchLogicalEvent(parsed)

@@ -42,6 +42,11 @@ export interface QueueFocusMovedEvent {
   delta: number
 }
 
+export interface QueueFocusFirstPressedEvent {
+  type: 'queueFocusFirstPressed'
+  channel: Channel
+}
+
 export type MidiLogicalEvent =
   | PadPressedEvent
   | PadReleasedEvent
@@ -50,3 +55,4 @@ export type MidiLogicalEvent =
   | CrossfaderChangedEvent
   | PlayStopPressedEvent
   | QueueFocusMovedEvent
+  | QueueFocusFirstPressedEvent

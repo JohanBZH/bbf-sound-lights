@@ -440,6 +440,35 @@ describe('appStore', () => {
     expect(useAppStore.getState().queue1.playing).toBe(true)
   })
 
+  it('focusFirstQueueTrack focuses index 0 of a freshly loaded queue that has no focus yet', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+
+    useAppStore.getState().focusFirstQueueTrack(1)
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(0)
+  })
+
+  it('focusFirstQueueTrack does nothing on an empty queue', () => {
+    useAppStore.getState().loadQueueTracks(1, [])
+
+    useAppStore.getState().focusFirstQueueTrack(1)
+
+    expect(useAppStore.getState().queue1.focusIndex).toBeNull()
+  })
+
+  it('focusFirstQueueTrack only affects the given channel', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(2, [{ filePath: '/music/x.mp3' }, { filePath: '/music/y.mp3' }])
+    useAppStore.getState().setQueueFocus(2, 1)
+
+    useAppStore.getState().focusFirstQueueTrack(1)
+
+    expect(useAppStore.getState().queue2.focusIndex).toBe(1)
+  })
+
   it('togglePlayStop on a fresh focus starts that track playing', () => {
     useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
     useAppStore.getState().setQueueFocus(1, 0)

@@ -102,6 +102,7 @@ export interface AppState {
   removeQueueTrack: (channel: Channel, index: number) => void
   setQueueFocus: (channel: Channel, index: number | null) => void
   moveQueueFocus: (channel: Channel, delta: number) => void
+  focusFirstQueueTrack: (channel: Channel) => void
   togglePlayStop: (channel: Channel) => void
   queueTrackEnded: (channel: Channel) => void
 
@@ -224,6 +225,15 @@ export const useAppStore = create<AppState>()((set) => ({
       const base = queue.focusIndex ?? 0
       const clamped = Math.min(Math.max(base + delta, 0), queue.tracks.length - 1)
       return { [queueKey(channel)]: { ...queue, focusIndex: clamped } }
+    }),
+  // A freshly loaded playlist has no focus (loadQueueTracks resets it to null), so Play has
+  // nothing to act on until something is focused -- this gives the hardware "load" button (and
+  // any future on-screen equivalent) a direct way to focus the first track.
+  focusFirstQueueTrack: (channel) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (queue.tracks.length === 0) return {}
+      return { [queueKey(channel)]: { ...queue, focusIndex: 0 } }
     }),
   // The single Play/Stop control (software or, later, hardware) always acts on whichever
   // track currently has FOCUS: toggling play/pause if that's already the playing track

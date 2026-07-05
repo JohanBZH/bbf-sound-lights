@@ -158,6 +158,23 @@ describe('parseMidiMessage - transport buttons', () => {
       expect(parseMidiMessage(new Uint8Array([0x90, note, 0x00]))).toBeNull()
     }
   )
+
+  it.each([
+    [0x15, 1],
+    [0x2f, 2]
+  ] as const)('note-on 0x%s resolves to queueFocusFirstPressed for channel %i', (note, channel) => {
+    expect(parseMidiMessage(new Uint8Array([0x90, note, 0x7f]))).toEqual({
+      type: 'queueFocusFirstPressed',
+      channel
+    })
+  })
+
+  it.each([0x15, 0x2f])(
+    'note-on 0x%s with velocity 0 (release) is ignored, not re-triggered',
+    (note) => {
+      expect(parseMidiMessage(new Uint8Array([0x90, note, 0x00]))).toBeNull()
+    }
+  )
 })
 
 describe('parseMidiMessage - unrecognized message types', () => {

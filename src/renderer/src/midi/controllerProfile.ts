@@ -68,7 +68,9 @@ export const PAD_ID_TO_NOTE: Record<PadId, number> = Object.fromEntries(
 // above. Like the deck2 sample pads, these arrive as note-on only (velocity 0 for release, no
 // separate 0x80 status observed).
 type TransportAction =
-  { kind: 'playStop'; channel: Channel } | { kind: 'focusMove'; channel: Channel; delta: number }
+  | { kind: 'playStop'; channel: Channel }
+  | { kind: 'focusMove'; channel: Channel; delta: number }
+  | { kind: 'focusFirst'; channel: Channel }
 
 const NOTE_TO_TRANSPORT: Record<number, TransportAction> = {
   0x16: { kind: 'playStop', channel: 1 },
@@ -76,7 +78,12 @@ const NOTE_TO_TRANSPORT: Record<number, TransportAction> = {
   0x13: { kind: 'focusMove', channel: 1, delta: -1 },
   0x14: { kind: 'focusMove', channel: 1, delta: 1 },
   0x2d: { kind: 'focusMove', channel: 2, delta: -1 },
-  0x2e: { kind: 'focusMove', channel: 2, delta: 1 }
+  0x2e: { kind: 'focusMove', channel: 2, delta: 1 },
+  // Mixxx's "cue_default" key (the Cue button) -- repurposed here as "focus the first track
+  // of this deck's loaded queue", since a freshly loaded playlist has no focus and Play has
+  // nothing to act on until something is focused. Confirmed empirically 2026-07-05.
+  0x15: { kind: 'focusFirst', channel: 1 },
+  0x2f: { kind: 'focusFirst', channel: 2 }
 }
 
 type CcControl =
@@ -121,9 +128,13 @@ export function parseMidiMessage(data: Uint8Array): MidiLogicalEvent | null {
       if (!isPress) {
         return null
       }
-      return transport.kind === 'playStop'
-        ? { type: 'playStopPressed', channel: transport.channel }
-        : { type: 'queueFocusMoved', channel: transport.channel, delta: transport.delta }
+      if (transport.kind === 'playStop') {
+        return { type: 'playStopPressed', channel: transport.channel }
+      }
+      if (transport.kind === 'focusMove') {
+        return { type: 'queueFocusMoved', channel: transport.channel, delta: transport.delta }
+      }
+      return { type: 'queueFocusFirstPressed', channel: transport.channel }
     }
 
     return null
