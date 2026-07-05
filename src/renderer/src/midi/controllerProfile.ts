@@ -53,7 +53,16 @@ const NOTE_TO_PAD_ID: Record<number, PadId> = {
   0x1b: 'deck2-effect-1',
   0x1c: 'deck2-effect-2',
   0x1d: 'deck2-effect-3',
-  0x1e: 'deck2-effect-4'
+  0x1e: 'deck2-effect-4',
+  // The 3 extra, always-visible sample pads per deck (positions 5-7, shared across every mode
+  // tab, not gated by the hardware's mode/bank state like the pads above). Confirmed
+  // empirically 2026-07-05; same note-on-only press/release behavior as the other pads.
+  0x11: 'deck1-extra-1',
+  0x12: 'deck1-extra-2',
+  0x17: 'deck1-extra-3',
+  0x2b: 'deck2-extra-1',
+  0x2c: 'deck2-extra-2',
+  0x31: 'deck2-extra-3'
 }
 
 // Reverse of NOTE_TO_PAD_ID -- generated from it, never hand-duplicated, so the input mapping
@@ -71,6 +80,7 @@ type TransportAction =
   | { kind: 'playStop'; channel: Channel }
   | { kind: 'focusMove'; channel: Channel; delta: number }
   | { kind: 'focusFirst'; channel: Channel }
+  | { kind: 'deckModeCycle'; deck: 1 | 2 }
 
 const NOTE_TO_TRANSPORT: Record<number, TransportAction> = {
   0x16: { kind: 'playStop', channel: 1 },
@@ -83,7 +93,11 @@ const NOTE_TO_TRANSPORT: Record<number, TransportAction> = {
   // of this deck's loaded queue", since a freshly loaded playlist has no focus and Play has
   // nothing to act on until something is focused. Confirmed empirically 2026-07-05.
   0x15: { kind: 'focusFirst', channel: 1 },
-  0x2f: { kind: 'focusFirst', channel: 2 }
+  0x2f: { kind: 'focusFirst', channel: 2 },
+  // The Vinyl button (deck 1). Confirmed empirically 2026-07-05: deck 2's Mode button (its
+  // physical counterpart) sends nothing capturable over MIDI at all -- likely HID-only on
+  // this hardware -- so there is no entry for it here; deck 2's mode stays software-tabs-only.
+  0x35: { kind: 'deckModeCycle', deck: 1 }
 }
 
 type CcControl =
@@ -101,6 +115,16 @@ const CC_TO_CONTROL: Record<number, CcControl> = {
   0x3c: { kind: 'eq', channel: 2, band: 'high' },
   0x3d: { kind: 'eq', channel: 2, band: 'mid' },
   0x3e: { kind: 'eq', channel: 2, band: 'low' }
+}
+
+// Deck mode wheels -- relative encoders confirmed empirically 2026-07-05: value 0x7f means one
+// tick forward, 0x1 means one tick backward, through DECK_MODE_WHEEL_ORDER. Deck 2's is its
+// real, working hardware mode-switch control (deck 2's Mode button sends nothing at all, see
+// midiEvents.ts). Deck 1 already has a working Vinyl button for this, but was asked for this
+// wheel too, so both now offer it.
+const CC_TO_DECK_MODE_WHEEL: Record<number, 1 | 2> = {
+  0x34: 1,
+  0x35: 2
 }
 
 const NOTE_ON = 0x90
@@ -134,13 +158,29 @@ export function parseMidiMessage(data: Uint8Array): MidiLogicalEvent | null {
       if (transport.kind === 'focusMove') {
         return { type: 'queueFocusMoved', channel: transport.channel, delta: transport.delta }
       }
-      return { type: 'queueFocusFirstPressed', channel: transport.channel }
+      if (transport.kind === 'focusFirst') {
+        return { type: 'queueFocusFirstPressed', channel: transport.channel }
+      }
+      return { type: 'deckModeCyclePressed', deck: transport.deck }
     }
 
     return null
   }
 
   if (messageType === CONTROL_CHANGE) {
+    const wheelDeck = CC_TO_DECK_MODE_WHEEL[dataByte1]
+    if (wheelDeck) {
+      // Only these two exact values were observed on real hardware -- anything else is
+      // unexpected, so it's ignored rather than guessed at.
+      if (dataByte2 === 0x7f) {
+        return { type: 'deckModeWheelTurned', deck: wheelDeck, direction: 1 }
+      }
+      if (dataByte2 === 0x1) {
+        return { type: 'deckModeWheelTurned', deck: wheelDeck, direction: -1 }
+      }
+      return null
+    }
+
     const control = CC_TO_CONTROL[dataByte1]
     if (!control) {
       return null

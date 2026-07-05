@@ -3,7 +3,7 @@ import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
 import type { Channel, EqBand } from '../../../shared/types/midiEvents'
 import type { PlaybackMode } from '../../../shared/types/playbackMode'
 import type { PresetPadEntry } from '../../../shared/types/preset'
-import type { DeckMode } from '../../../shared/types/deckMode'
+import { DECK_MODES, type DeckMode } from '../../../shared/types/deckMode'
 import { trackName } from '../lib/trackName'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
@@ -95,6 +95,8 @@ export interface AppState {
   deck1Mode: DeckMode
   deck2Mode: DeckMode
   setDeckMode: (deck: 1 | 2, mode: DeckMode) => void
+  cycleDeckMode: (deck: 1 | 2) => void
+  turnDeckModeWheel: (deck: 1 | 2, direction: 1 | -1) => void
 
   queue1: PlaylistQueueState
   queue2: PlaylistQueueState
@@ -188,6 +190,28 @@ export const useAppStore = create<AppState>()((set) => ({
   deck1Mode: 'sampler',
   deck2Mode: 'sampler',
   setDeckMode: (deck, mode) => set(() => (deck === 1 ? { deck1Mode: mode } : { deck2Mode: mode })),
+  // Deck 1's Vinyl hardware button cycles to the next mode rather than jumping to a specific
+  // one -- it's a plain momentary press with no distinct byte per mode (confirmed empirically
+  // 2026-07-05; see controllerProfile.ts). Deck 2 has no working equivalent button (see
+  // turnDeckModeWheel below for its real hardware mode-switch control).
+  cycleDeckMode: (deck) =>
+    set((state) => {
+      const current = deck === 1 ? state.deck1Mode : state.deck2Mode
+      const nextIndex = (DECK_MODES.indexOf(current) + 1) % DECK_MODES.length
+      const next = DECK_MODES[nextIndex]
+      return deck === 1 ? { deck1Mode: next } : { deck2Mode: next }
+    }),
+  // The mode wheel (a relative encoder, one per deck) -- deck 2's real, working hardware
+  // mode-switch control, since its Mode button sends nothing at all. Cycles through
+  // DECK_MODES (same order as the UI tabs and Vinyl), wrapping in either direction.
+  turnDeckModeWheel: (deck, direction) =>
+    set((state) => {
+      const current = deck === 1 ? state.deck1Mode : state.deck2Mode
+      const nextIndex =
+        (DECK_MODES.indexOf(current) + direction + DECK_MODES.length) % DECK_MODES.length
+      const next = DECK_MODES[nextIndex]
+      return deck === 1 ? { deck1Mode: next } : { deck2Mode: next }
+    }),
 
   queue1: { ...initialQueue },
   queue2: { ...initialQueue },

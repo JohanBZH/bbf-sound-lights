@@ -28,13 +28,13 @@ beforeEach(() => {
 })
 
 describe('PadGrid', () => {
-  it('renders exactly the 8 pads matching each deck current mode (4 per deck)', () => {
+  it('renders exactly the 8 mode pads plus 6 always-visible extra pads (14 total)', () => {
     render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
 
     for (const padId of visiblePadsByDefault) {
       expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
     }
-    expect(screen.getAllByTestId(/^pad-/)).toHaveLength(8)
+    expect(screen.getAllByTestId(/^pad-/)).toHaveLength(14)
   })
 
   it('does not render pads from a deck hidden (non-active) groups', () => {
@@ -43,6 +43,51 @@ describe('PadGrid', () => {
     expect(screen.queryByTestId('pad-deck1-loop-in')).not.toBeInTheDocument()
     expect(screen.queryByTestId('pad-deck1-hotcue-1-activate')).not.toBeInTheDocument()
     expect(screen.queryByTestId('pad-deck1-effect-1')).not.toBeInTheDocument()
+  })
+
+  it('labels every pad by its position (1-4) rather than a descriptive name, regardless of mode', async () => {
+    const user = userEvent.setup()
+    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+    for (const padId of deck1SamplerPads) {
+      const index = deck1SamplerPads.indexOf(padId)
+      expect(screen.getByTestId(`pad-${padId}`)).toHaveTextContent(String(index + 1))
+    }
+
+    await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
+    const deck1LoopPads = padIdsForDeckMode(1, 'loop')
+    deck1LoopPads.forEach((padId, index) => {
+      expect(screen.getByTestId(`pad-${padId}`)).toHaveTextContent(String(index + 1))
+    })
+  })
+
+  it('renders 3 extra always-visible pads per deck, labeled -/+/Sync, regardless of the active mode tab', async () => {
+    const user = userEvent.setup()
+    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+    for (const padId of ['deck1-extra-1', 'deck1-extra-2', 'deck1-extra-3']) {
+      expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
+    }
+    expect(screen.getByTestId('pad-deck1-extra-1')).toHaveTextContent('-')
+    expect(screen.getByTestId('pad-deck1-extra-2')).toHaveTextContent('+')
+    expect(screen.getByTestId('pad-deck1-extra-3')).toHaveTextContent('Sync')
+
+    await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
+
+    for (const padId of ['deck1-extra-1', 'deck1-extra-2', 'deck1-extra-3']) {
+      expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
+    }
+  })
+
+  it('extra pads are fully functional pads: selectable and sample-assignable like positions 1-4', async () => {
+    const onPadClick = vi.fn()
+    const user = userEvent.setup()
+    render(<PadGrid selectedPadId="deck1-extra-2" onPadClick={onPadClick} />)
+
+    expect(screen.getByTestId('pad-deck1-extra-2')).toHaveAttribute('data-selected', 'true')
+
+    await user.click(screen.getByTestId('pad-deck1-extra-1'))
+    expect(onPadClick).toHaveBeenCalledWith('deck1-extra-1')
   })
 
   it('every visible pad shows the "Empty" placeholder (no sample-assignment data exists yet)', () => {
@@ -70,7 +115,7 @@ describe('PadGrid', () => {
       useAppStore.getState().padPressed('deck1-sampler-1')
     })
 
-    expect(screen.getAllByTestId(/^pad-/)).toHaveLength(8)
+    expect(screen.getAllByTestId(/^pad-/)).toHaveLength(14)
   })
 
   it('shows the assigned sample name instead of "Empty" once assigned', () => {
@@ -303,15 +348,15 @@ describe('PadGrid', () => {
       }
     })
 
-    it('the "Deck N" title text color also follows the active mode', async () => {
+    it('the "Deck A" title text color also follows the active mode', async () => {
       const user = userEvent.setup()
       render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
 
-      expect(screen.getByText('Deck 1')).toHaveClass('text-primary')
+      expect(screen.getByText('Deck A')).toHaveClass('text-primary')
 
       await user.click(screen.getByTestId('deck-1-mode-tab-hotcue'))
 
-      expect(screen.getByText('Deck 1')).toHaveClass('text-tertiary')
+      expect(screen.getByText('Deck A')).toHaveClass('text-tertiary')
     })
 
     it('the panel background is tinted with a color-mix of the active mode color', async () => {

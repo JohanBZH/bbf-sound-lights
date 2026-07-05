@@ -1,5 +1,5 @@
 import { useAppStore } from '../store/appStore'
-import type { PadId } from '../../../shared/types/padId'
+import { extraPadIdsForDeck, type PadId } from '../../../shared/types/padId'
 import { padIdsForDeckMode } from '../../../shared/types/deckMode'
 import { PAD_ID_TO_NOTE } from './controllerProfile'
 
@@ -44,9 +44,13 @@ function runTick(): void {
   // The physical LEDs strictly follow whichever tab is currently displayed per deck -- a pad
   // still playing in a hidden (non-active) group must never reach the hardware, since that
   // grid position's real LED is lit for whatever the hardware itself is displaying.
+  // The 3 extra pads per deck (positions 5-7) are never hidden by a mode switch -- they're
+  // always part of the visible set, unlike the mode-gated pads above.
   const visiblePadIds: PadId[] = [
     ...padIdsForDeckMode(1, state.deck1Mode),
-    ...padIdsForDeckMode(2, state.deck2Mode)
+    ...extraPadIdsForDeck(1),
+    ...padIdsForDeckMode(2, state.deck2Mode),
+    ...extraPadIdsForDeck(2)
   ]
 
   for (const padId of visiblePadIds) {

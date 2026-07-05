@@ -39,12 +39,13 @@ describe('pad id predicates', () => {
     expect(isEffectPad('deck1-hotcue-1-activate')).toBe(false)
   })
 
-  it('every pad id matches exactly one of the four predicates', () => {
+  it('every mode-gated pad id matches exactly one of the four predicates; extra pads match none', () => {
     for (const padId of ALL_PAD_IDS) {
       const matches = [isSamplerPad, isLoopPad, isHotcuePad, isEffectPad].filter((predicate) =>
         predicate(padId)
       )
-      expect(matches.length).toBe(1)
+      const isExtraPad = padId.includes('-extra-')
+      expect(matches.length).toBe(isExtraPad ? 0 : 1)
     }
   })
 })

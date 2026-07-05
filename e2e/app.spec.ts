@@ -1,6 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
 import { padIdsForDeckMode } from '../src/shared/types/deckMode'
+import { extraPadIdsForDeck } from '../src/shared/types/padId'
 
 let app: ElectronApplication
 let page: Page
@@ -95,10 +96,13 @@ test('no page errors after MIDI wiring settles (with or without real hardware at
   expect(pageErrors).toEqual([])
 })
 
-test('renders only the active-mode 4 pads per deck (8 total) by default, not all 32', async () => {
+test('renders the active-mode 4 pads per deck plus the 6 always-visible extra pads, not all 32 mode-gated pads', async () => {
   const padCount = await page.locator('[data-testid^="pad-"]').count()
   const defaultVisibleCount =
-    padIdsForDeckMode(1, 'sampler').length + padIdsForDeckMode(2, 'sampler').length
+    padIdsForDeckMode(1, 'sampler').length +
+    padIdsForDeckMode(2, 'sampler').length +
+    extraPadIdsForDeck(1).length +
+    extraPadIdsForDeck(2).length
   expect(padCount).toBe(defaultVisibleCount)
 })
 

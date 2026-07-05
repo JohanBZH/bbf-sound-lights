@@ -35,7 +35,13 @@ const NOTE_TO_PAD_ID: [number, PadId][] = [
   [0x1b, 'deck2-effect-1'],
   [0x1c, 'deck2-effect-2'],
   [0x1d, 'deck2-effect-3'],
-  [0x1e, 'deck2-effect-4']
+  [0x1e, 'deck2-effect-4'],
+  [0x11, 'deck1-extra-1'],
+  [0x12, 'deck1-extra-2'],
+  [0x17, 'deck1-extra-3'],
+  [0x2b, 'deck2-extra-1'],
+  [0x2c, 'deck2-extra-2'],
+  [0x31, 'deck2-extra-3']
 ]
 
 describe('parseMidiMessage - pad notes', () => {
@@ -118,6 +124,40 @@ describe('parseMidiMessage - mixer CCs', () => {
   })
 })
 
+describe('parseMidiMessage - deck mode wheels', () => {
+  it.each([
+    [0x34, 1],
+    [0x35, 2]
+  ] as const)(
+    'CC 0x%s value 0x7f resolves to deckModeWheelTurned deck %i direction 1',
+    (cc, deck) => {
+      expect(parseMidiMessage(new Uint8Array([0xb0, cc, 0x7f]))).toEqual({
+        type: 'deckModeWheelTurned',
+        deck,
+        direction: 1
+      })
+    }
+  )
+
+  it.each([
+    [0x34, 1],
+    [0x35, 2]
+  ] as const)(
+    'CC 0x%s value 0x1 resolves to deckModeWheelTurned deck %i direction -1',
+    (cc, deck) => {
+      expect(parseMidiMessage(new Uint8Array([0xb0, cc, 0x1]))).toEqual({
+        type: 'deckModeWheelTurned',
+        deck,
+        direction: -1
+      })
+    }
+  )
+
+  it.each([0x34, 0x35])('CC 0x%s with an unexpected value is ignored, not guessed at', (cc) => {
+    expect(parseMidiMessage(new Uint8Array([0xb0, cc, 0x40]))).toBeNull()
+  })
+})
+
 describe('parseMidiMessage - transport buttons', () => {
   it.each([
     [0x16, 1],
@@ -175,6 +215,17 @@ describe('parseMidiMessage - transport buttons', () => {
       expect(parseMidiMessage(new Uint8Array([0x90, note, 0x00]))).toBeNull()
     }
   )
+
+  it('note-on 0x35 (Vinyl) resolves to deckModeCyclePressed for deck 1', () => {
+    expect(parseMidiMessage(new Uint8Array([0x90, 0x35, 0x7f]))).toEqual({
+      type: 'deckModeCyclePressed',
+      deck: 1
+    })
+  })
+
+  it('note-on 0x35 with velocity 0 (release) is ignored, not re-triggered', () => {
+    expect(parseMidiMessage(new Uint8Array([0x90, 0x35, 0x00]))).toBeNull()
+  })
 })
 
 describe('parseMidiMessage - unrecognized message types', () => {

@@ -43,6 +43,12 @@ function dispatchLogicalEvent(event: MidiLogicalEvent): void {
     case 'queueFocusFirstPressed':
       store.focusFirstQueueTrack(event.channel)
       break
+    case 'deckModeCyclePressed':
+      store.cycleDeckMode(event.deck)
+      break
+    case 'deckModeWheelTurned':
+      store.turnDeckModeWheel(event.deck, event.direction)
+      break
   }
 }
 
@@ -99,7 +105,12 @@ export async function initMidiConnection(): Promise<void> {
   }
 
   try {
-    const midiAccess = await navigator.requestMIDIAccess()
+    // sysex: true -- the main process already grants the `midiSysex` permission
+    // (registerMidiPermissionHandlers in main/index.ts), but this call defaulted to
+    // requesting only standard channel messages, meaning any SysEx message (e.g. from a
+    // button that turned out to send a manufacturer-specific message rather than a plain
+    // note/CC) would be silently filtered out before ever reaching onmidimessage.
+    const midiAccess = await navigator.requestMIDIAccess({ sysex: true })
     updateConnectionFromAccess(midiAccess)
     midiAccess.onstatechange = () => updateConnectionFromAccess(midiAccess)
   } catch (error) {

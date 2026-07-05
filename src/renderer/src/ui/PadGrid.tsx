@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { PadId } from '../../../shared/types/padId'
+import { extraPadIdsForDeck, type PadId } from '../../../shared/types/padId'
 import {
   DECK_MODES,
   DECK_MODE_BORDER_COLOR,
@@ -22,12 +22,6 @@ import './PadGrid.css'
 type LedState = 'off' | 'on' | 'blinking'
 const CURRENT_LED_STATE: LedState = 'off'
 
-function formatPadLabel(padId: PadId): string {
-  const parts = padId.split('-')
-  const words = parts.slice(1)
-  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
-}
-
 // The "still playing in a hidden tab" reminder for one grid position: purely additive/decorative,
 // colored per the hidden mode it belongs to. Never affects the pad tile's own state rendering.
 export interface HiddenIndicator {
@@ -36,6 +30,7 @@ export interface HiddenIndicator {
 
 interface PadProps {
   padId: PadId
+  label: string
   selected: boolean
   onPadClick: (padId: PadId) => void
   hiddenIndicator?: HiddenIndicator | null
@@ -44,6 +39,7 @@ interface PadProps {
 
 function Pad({
   padId,
+  label,
   selected,
   onPadClick,
   hiddenIndicator,
@@ -113,7 +109,7 @@ function Pad({
         />
       ) : null}
       <span className="pad-led" data-testid={`led-${padId}`} data-led-state={CURRENT_LED_STATE} />
-      <span className="pad-label">{formatPadLabel(padId)}</span>
+      <span className="pad-label">{label}</span>
       {isEditing ? (
         <input
           className="pad-sample-name-input"
@@ -164,6 +160,7 @@ function PadGroup({
           <Pad
             key={padId}
             padId={padId}
+            label={String(index + 1)}
             selected={padId === selectedPadId}
             onPadClick={onPadClick}
             hiddenIndicator={hiddenIndicators[index] ?? null}
@@ -210,17 +207,85 @@ function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): R
         backgroundColor: `color-mix(in oklab, var(${DECK_MODE_CSS_VARIABLE[activeMode]}) 12%, var(--color-background-soft))`
       }}
     >
-      <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber}</h2>
+      <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber === 1 ? 'A' : 'B'}</h2>
       <DeckModeTabs deckNumber={deckNumber} />
-      <PadGroup
-        title={DECK_MODE_LABEL[activeMode]}
-        padIds={activePadIds}
-        selectedPadId={selectedPadId}
+      <div className="flex gap-2">
+        {deckNumber === 1 && (
+          <ExtraPadsColumn
+            deckNumber={deckNumber}
+            selectedPadId={selectedPadId}
+            onPadClick={onPadClick}
+            borderColorClass={borderColorClass}
+          />
+        )}
+        <PadGroup
+          title={DECK_MODE_LABEL[activeMode]}
+          padIds={activePadIds}
+          selectedPadId={selectedPadId}
+          onPadClick={onPadClick}
+          hiddenIndicators={hiddenIndicators}
+          borderColorClass={borderColorClass}
+        />
+        {deckNumber === 2 && (
+          <ExtraPadsColumn
+            deckNumber={deckNumber}
+            selectedPadId={selectedPadId}
+            onPadClick={onPadClick}
+            borderColorClass={borderColorClass}
+          />
+        )}
+      </div>
+    </section>
+  )
+}
+
+const EXTRA_PAD_LABELS = ['-', '+', 'Sync']
+
+interface ExtraPadsColumnProps {
+  deckNumber: 1 | 2
+  selectedPadId: PadId | null
+  onPadClick: (padId: PadId) => void
+  borderColorClass: string
+}
+
+// 3 extra sample pads per deck (labeled -, +, Sync) that stay visible/triggerable no matter
+// which mode tab is active -- unlike the 4 numbered pads, they're not filtered by
+// padIdsForDeckMode. Laid out as a 2-row block (- and + side by side, Sync spanning below) so
+// it lines up with the 2-row 1-4 grid it sits beside -- left of it for deck A, right for deck B.
+function ExtraPadsColumn({
+  deckNumber,
+  selectedPadId,
+  onPadClick,
+  borderColorClass
+}: ExtraPadsColumnProps): React.JSX.Element {
+  const [minusPadId, plusPadId, syncPadId] = extraPadIdsForDeck(deckNumber)
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-1 gap-2">
+        <Pad
+          padId={minusPadId}
+          label={EXTRA_PAD_LABELS[0]}
+          selected={minusPadId === selectedPadId}
+          onPadClick={onPadClick}
+          borderColorClass={borderColorClass}
+        />
+        <Pad
+          padId={plusPadId}
+          label={EXTRA_PAD_LABELS[1]}
+          selected={plusPadId === selectedPadId}
+          onPadClick={onPadClick}
+          borderColorClass={borderColorClass}
+        />
+      </div>
+      <Pad
+        padId={syncPadId}
+        label={EXTRA_PAD_LABELS[2]}
+        selected={syncPadId === selectedPadId}
         onPadClick={onPadClick}
-        hiddenIndicators={hiddenIndicators}
         borderColorClass={borderColorClass}
       />
-    </section>
+    </div>
   )
 }
 

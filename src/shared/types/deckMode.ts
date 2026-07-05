@@ -2,7 +2,10 @@ import { ALL_PAD_IDS, type PadId } from './padId'
 
 export type DeckMode = 'sampler' | 'loop' | 'hotcue' | 'effect'
 
-export const DECK_MODES: DeckMode[] = ['sampler', 'loop', 'hotcue', 'effect']
+// Matches the mode wheel's own physical cycle order (confirmed empirically 2026-07-05 by
+// turning it): Loop -> Effect -> Sampler -> Hotcue -> (back to Loop). Both the on-screen tab
+// order and every hardware cycle control (Vinyl, both wheels) share this single order.
+export const DECK_MODES: DeckMode[] = ['loop', 'effect', 'sampler', 'hotcue']
 
 export const DECK_MODE_LABEL: Record<DeckMode, string> = {
   sampler: 'Sampler',

@@ -14,8 +14,8 @@ describe('getPadChannel', () => {
     }
   })
 
-  it('covers all 32 pad ids with no unmapped entries', () => {
-    expect(ALL_PAD_IDS.length).toBe(32)
+  it('covers all 38 pad ids with no unmapped entries', () => {
+    expect(ALL_PAD_IDS.length).toBe(38)
     for (const padId of ALL_PAD_IDS) {
       expect([1, 2]).toContain(getPadChannel(padId))
     }

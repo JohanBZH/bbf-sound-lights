@@ -245,6 +245,66 @@ describe('appStore', () => {
     expect(useAppStore.getState().deck2Mode).toBe('effect')
   })
 
+  it('cycleDeckMode advances loop -> effect -> sampler -> hotcue -> loop', () => {
+    useAppStore.getState().setDeckMode(1, 'loop')
+
+    useAppStore.getState().cycleDeckMode(1)
+    expect(useAppStore.getState().deck1Mode).toBe('effect')
+
+    useAppStore.getState().cycleDeckMode(1)
+    expect(useAppStore.getState().deck1Mode).toBe('sampler')
+
+    useAppStore.getState().cycleDeckMode(1)
+    expect(useAppStore.getState().deck1Mode).toBe('hotcue')
+
+    useAppStore.getState().cycleDeckMode(1)
+    expect(useAppStore.getState().deck1Mode).toBe('loop')
+  })
+
+  it('cycleDeckMode only affects the given deck', () => {
+    useAppStore.getState().setDeckMode(1, 'loop')
+    useAppStore.getState().setDeckMode(2, 'hotcue')
+
+    useAppStore.getState().cycleDeckMode(1)
+
+    expect(useAppStore.getState().deck1Mode).toBe('effect')
+    expect(useAppStore.getState().deck2Mode).toBe('hotcue')
+  })
+
+  it('turnDeckModeWheel direction 1 advances loop -> effect -> sampler -> hotcue -> loop', () => {
+    useAppStore.getState().setDeckMode(2, 'loop')
+
+    useAppStore.getState().turnDeckModeWheel(2, 1)
+    expect(useAppStore.getState().deck2Mode).toBe('effect')
+
+    useAppStore.getState().turnDeckModeWheel(2, 1)
+    expect(useAppStore.getState().deck2Mode).toBe('sampler')
+
+    useAppStore.getState().turnDeckModeWheel(2, 1)
+    expect(useAppStore.getState().deck2Mode).toBe('hotcue')
+
+    useAppStore.getState().turnDeckModeWheel(2, 1)
+    expect(useAppStore.getState().deck2Mode).toBe('loop')
+  })
+
+  it('turnDeckModeWheel direction -1 steps backward through the same order', () => {
+    useAppStore.getState().setDeckMode(2, 'loop')
+
+    useAppStore.getState().turnDeckModeWheel(2, -1)
+
+    expect(useAppStore.getState().deck2Mode).toBe('hotcue')
+  })
+
+  it('turnDeckModeWheel only affects the given deck', () => {
+    useAppStore.getState().setDeckMode(1, 'sampler')
+    useAppStore.getState().setDeckMode(2, 'loop')
+
+    useAppStore.getState().turnDeckModeWheel(2, 1)
+
+    expect(useAppStore.getState().deck2Mode).toBe('effect')
+    expect(useAppStore.getState().deck1Mode).toBe('sampler')
+  })
+
   it('loadPreset replaces every pad and the full mixer, resetting pressed/playing to false', () => {
     useAppStore.setState((state) => ({
       pads: {
