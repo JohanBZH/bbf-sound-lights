@@ -34,6 +34,12 @@ function dispatchLogicalEvent(event: MidiLogicalEvent): void {
     case 'crossfaderChanged':
       store.setCrossfader(event.value)
       break
+    case 'playStopPressed':
+      store.togglePlayStop(event.channel)
+      break
+    case 'queueFocusMoved':
+      store.moveQueueFocus(event.channel, event.delta)
+      break
   }
 }
 

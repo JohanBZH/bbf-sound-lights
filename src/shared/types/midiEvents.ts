@@ -31,9 +31,22 @@ export interface CrossfaderChangedEvent {
   value: number
 }
 
+export interface PlayStopPressedEvent {
+  type: 'playStopPressed'
+  channel: Channel
+}
+
+export interface QueueFocusMovedEvent {
+  type: 'queueFocusMoved'
+  channel: Channel
+  delta: number
+}
+
 export type MidiLogicalEvent =
   | PadPressedEvent
   | PadReleasedEvent
   | ChannelVolumeChangedEvent
   | EqChangedEvent
   | CrossfaderChangedEvent
+  | PlayStopPressedEvent
+  | QueueFocusMovedEvent

@@ -118,6 +118,48 @@ describe('parseMidiMessage - mixer CCs', () => {
   })
 })
 
+describe('parseMidiMessage - transport buttons', () => {
+  it.each([
+    [0x16, 1],
+    [0x30, 2]
+  ] as const)('note-on 0x%s resolves to playStopPressed for channel %i', (note, channel) => {
+    expect(parseMidiMessage(new Uint8Array([0x90, note, 0x7f]))).toEqual({
+      type: 'playStopPressed',
+      channel
+    })
+  })
+
+  it.each([0x16, 0x30])(
+    'note-on 0x%s with velocity 0 (release) is ignored, not re-toggled',
+    (note) => {
+      expect(parseMidiMessage(new Uint8Array([0x90, note, 0x00]))).toBeNull()
+    }
+  )
+
+  it.each([
+    [0x13, 1, -1],
+    [0x14, 1, 1],
+    [0x2d, 2, -1],
+    [0x2e, 2, 1]
+  ] as const)(
+    'note-on 0x%s resolves to queueFocusMoved for channel %i delta %i',
+    (note, channel, delta) => {
+      expect(parseMidiMessage(new Uint8Array([0x90, note, 0x7f]))).toEqual({
+        type: 'queueFocusMoved',
+        channel,
+        delta
+      })
+    }
+  )
+
+  it.each([0x13, 0x14, 0x2d, 0x2e])(
+    'note-on 0x%s with velocity 0 (release) is ignored, not re-triggered',
+    (note) => {
+      expect(parseMidiMessage(new Uint8Array([0x90, note, 0x00]))).toBeNull()
+    }
+  )
+})
+
 describe('parseMidiMessage - unrecognized message types', () => {
   it('returns null for pitch bend or other message types', () => {
     expect(parseMidiMessage(new Uint8Array([0xe0, 0x0, 0x40]))).toBeNull()

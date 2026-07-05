@@ -62,6 +62,23 @@ export const PAD_ID_TO_NOTE: Record<PadId, number> = Object.fromEntries(
   Object.entries(NOTE_TO_PAD_ID).map(([note, padId]) => [padId, Number(note)])
 ) as Record<PadId, number>
 
+// Transport buttons (play/stop, track search prev/next), confirmed empirically 2026-07-05 by
+// logging raw MIDI bytes against real hardware -- the Mixxx XML's 'play'/'back'/'fwd' keys for
+// these exact notes matched what the hardware actually sends, unlike the deck2 sample pads
+// above. Like the deck2 sample pads, these arrive as note-on only (velocity 0 for release, no
+// separate 0x80 status observed).
+type TransportAction =
+  { kind: 'playStop'; channel: Channel } | { kind: 'focusMove'; channel: Channel; delta: number }
+
+const NOTE_TO_TRANSPORT: Record<number, TransportAction> = {
+  0x16: { kind: 'playStop', channel: 1 },
+  0x30: { kind: 'playStop', channel: 2 },
+  0x13: { kind: 'focusMove', channel: 1, delta: -1 },
+  0x14: { kind: 'focusMove', channel: 1, delta: 1 },
+  0x2d: { kind: 'focusMove', channel: 2, delta: -1 },
+  0x2e: { kind: 'focusMove', channel: 2, delta: 1 }
+}
+
 type CcControl =
   | { kind: 'volume'; channel: Channel }
   | { kind: 'eq'; channel: Channel; band: EqBand }
@@ -89,13 +106,27 @@ export function parseMidiMessage(data: Uint8Array): MidiLogicalEvent | null {
   const dataByte2 = data[2]
 
   if (messageType === NOTE_ON || messageType === NOTE_OFF) {
-    const padId = NOTE_TO_PAD_ID[dataByte1]
-    if (!padId) {
-      return null
-    }
     // A note-on with velocity 0 is a note-off per the MIDI spec.
     const isPress = messageType === NOTE_ON && dataByte2 > 0
-    return isPress ? { type: 'padPressed', padId } : { type: 'padReleased', padId }
+
+    const padId = NOTE_TO_PAD_ID[dataByte1]
+    if (padId) {
+      return isPress ? { type: 'padPressed', padId } : { type: 'padReleased', padId }
+    }
+
+    const transport = NOTE_TO_TRANSPORT[dataByte1]
+    if (transport) {
+      // Only the press matters for a momentary transport button -- unlike pads, there's no
+      // "released" behavior to report (no held-note state to release).
+      if (!isPress) {
+        return null
+      }
+      return transport.kind === 'playStop'
+        ? { type: 'playStopPressed', channel: transport.channel }
+        : { type: 'queueFocusMoved', channel: transport.channel, delta: transport.delta }
+    }
+
+    return null
   }
 
   if (messageType === CONTROL_CHANGE) {
