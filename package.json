@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "DJ controller sample-trigger desktop app for the Hercules DJControl Instinct",
   "main": "./out/main/index.js",
+  "desktopName": "sampler.desktop",
   "author": "JohanBZH",
   "homepage": "https://github.com/JohanBZH/Sampler",
   "engines": {
