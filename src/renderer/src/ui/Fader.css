@@ -1,0 +1,33 @@
+.fader-track {
+  position: relative;
+  width: 14px;
+  height: 100%;
+  border-radius: 7px;
+  overflow: hidden;
+  cursor: pointer;
+  background-color: var(--color-background-mute);
+}
+
+.fader-gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, #3a86ff 0%, #2ecc71 33%, #ffbe0b 66%, #e63946 100%);
+}
+
+.fader-mask {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background-color: rgba(10, 10, 14, 0.8);
+}
+
+.fader-thumb {
+  position: absolute;
+  left: 50%;
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--color-text);
+  transform: translate(-50%, 50%);
+}

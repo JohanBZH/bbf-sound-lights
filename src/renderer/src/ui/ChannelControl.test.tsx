@@ -21,36 +21,53 @@ describe('ChannelControl', () => {
   it('renders EQ high/mid/low and the channel volume fader for the given channel', () => {
     render(<ChannelControl channel={1} />)
 
-    expect(screen.getByRole('slider', { name: /channel 1.*high/i })).toHaveValue('0.1')
-    expect(screen.getByRole('slider', { name: /channel 1.*mid/i })).toHaveValue('0.2')
-    expect(screen.getByRole('slider', { name: /channel 1.*low/i })).toHaveValue('0.3')
-    expect(screen.getByRole('slider', { name: /channel 1 volume/i })).toHaveValue('0.4')
+    expect(screen.getByRole('slider', { name: /channel 1.*high/i })).toHaveAttribute(
+      'aria-valuenow',
+      '0.1'
+    )
+    expect(screen.getByRole('slider', { name: /channel 1.*mid/i })).toHaveAttribute(
+      'aria-valuenow',
+      '0.2'
+    )
+    expect(screen.getByRole('slider', { name: /channel 1.*low/i })).toHaveAttribute(
+      'aria-valuenow',
+      '0.3'
+    )
+    expect(screen.getByRole('slider', { name: /channel 1 volume/i })).toHaveAttribute(
+      'aria-valuenow',
+      '0.4'
+    )
   })
 
   it('renders channel 2 values independently of channel 1', () => {
     render(<ChannelControl channel={2} />)
 
-    expect(screen.getByRole('slider', { name: /channel 2 volume/i })).toHaveValue('0.9')
+    expect(screen.getByRole('slider', { name: /channel 2 volume/i })).toHaveAttribute(
+      'aria-valuenow',
+      '0.9'
+    )
   })
 
   it('changing the high EQ knob updates only that channel/band in the store', () => {
     render(<ChannelControl channel={1} />)
 
-    fireEvent.change(screen.getByRole('slider', { name: /channel 1.*high/i }), {
-      target: { value: '0.55' }
+    fireEvent.keyDown(screen.getByRole('slider', { name: /channel 1.*high/i }), {
+      key: 'ArrowUp',
+      shiftKey: true
     })
 
-    expect(useAppStore.getState().mixer.channel1.eqHigh).toBe(0.55)
+    expect(useAppStore.getState().mixer.channel1.eqHigh).toBeCloseTo(0.2)
     expect(useAppStore.getState().mixer.channel2.eqHigh).toBe(0.6)
   })
 
   it('changing the volume fader updates that channel volume in the store', () => {
     render(<ChannelControl channel={1} />)
 
-    fireEvent.change(screen.getByRole('slider', { name: /channel 1 volume/i }), {
-      target: { value: '0.77' }
+    fireEvent.keyDown(screen.getByRole('slider', { name: /channel 1 volume/i }), {
+      key: 'ArrowUp',
+      shiftKey: true
     })
 
-    expect(useAppStore.getState().mixer.channel1.volume).toBe(0.77)
+    expect(useAppStore.getState().mixer.channel1.volume).toBeCloseTo(0.5)
   })
 })

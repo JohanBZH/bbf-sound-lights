@@ -10,24 +10,49 @@ describe('Fader', () => {
   it('renders at the given value', () => {
     render(<Fader channel={1} value={0.75} onChange={vi.fn()} />)
 
-    expect(screen.getByRole('slider', { name: /channel 1/i })).toHaveValue('0.75')
+    expect(screen.getByRole('slider', { name: /channel 1/i })).toHaveAttribute(
+      'aria-valuenow',
+      '0.75'
+    )
   })
 
   it('renders channel 2 with its own label and value', () => {
     render(<Fader channel={2} value={0.3} onChange={vi.fn()} />)
 
-    expect(screen.getByRole('slider', { name: /channel 2/i })).toHaveValue('0.3')
+    expect(screen.getByRole('slider', { name: /channel 2/i })).toHaveAttribute(
+      'aria-valuenow',
+      '0.3'
+    )
   })
 
-  it('calls onChange with the new value when dragged', () => {
+  it('calls onChange with a higher value when the Up arrow is pressed', () => {
     const onChange = vi.fn()
     render(<Fader channel={1} value={0.5} onChange={onChange} />)
 
-    fireEvent.change(screen.getByRole('slider', { name: /channel 1/i }), {
-      target: { value: '0.9' }
+    fireEvent.keyDown(screen.getByRole('slider', { name: /channel 1/i }), { key: 'ArrowUp' })
+
+    expect(onChange).toHaveBeenCalledWith(0.51)
+  })
+
+  it('calls onChange based on where the track is clicked', () => {
+    const onChange = vi.fn()
+    render(<Fader channel={1} value={0.5} onChange={onChange} />)
+    const track = screen.getByRole('slider', { name: /channel 1/i })
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 100,
+      height: 100,
+      left: 0,
+      right: 10,
+      width: 10,
+      x: 0,
+      y: 0,
+      toJSON: () => ''
     })
 
-    expect(onChange).toHaveBeenCalledWith(0.9)
+    fireEvent.pointerDown(track, { clientY: 20, pointerId: 1 })
+
+    expect(onChange).toHaveBeenCalledWith(0.8)
   })
 
   it('does not call onChange on mount', () => {

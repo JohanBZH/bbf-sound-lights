@@ -20,21 +20,25 @@ export default function ChannelControl({ channel }: ChannelControlProps): React.
   const setChannelVolume = useAppStore((state) => state.setChannelVolume)
 
   return (
-    <div className="channel-control flex h-full w-full flex-col items-center justify-between gap-2 rounded-lg border border-white/10 bg-background-soft p-3">
-      {EQ_BANDS.map((band) => (
-        <EQKnob
-          key={band}
+    <div className="channel-control flex h-full w-full flex-col items-center gap-2 rounded-lg border border-white/10 bg-background-soft p-2">
+      <div className="flex flex-1 flex-col items-center justify-center gap-0.5">
+        {EQ_BANDS.map((band) => (
+          <EQKnob
+            key={band}
+            channel={channel}
+            band={band}
+            value={channelMixer[eqBandKey(band)]}
+            onChange={(value) => setEq(channel, band, value)}
+          />
+        ))}
+      </div>
+      <div className="flex h-1/2 w-full flex-col items-center justify-center">
+        <Fader
           channel={channel}
-          band={band}
-          value={channelMixer[eqBandKey(band)]}
-          onChange={(value) => setEq(channel, band, value)}
+          value={channelMixer.volume}
+          onChange={(value) => setChannelVolume(channel, value)}
         />
-      ))}
-      <Fader
-        channel={channel}
-        value={channelMixer.volume}
-        onChange={(value) => setChannelVolume(channel, value)}
-      />
+      </div>
     </div>
   )
 }

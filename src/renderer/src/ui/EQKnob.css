@@ -1,0 +1,60 @@
+.eq-knob {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  /* Two stacked conic-gradients over the 270° sweep (transparent for the bottom 90° gap in both
+     -- see EQKnob.tsx for the angle math): a fixed blue -> green -> orange -> red "heat" arc
+     underneath, and a dim overlay on top that only covers the sweep from the current value to
+     the end, so turning the knob reveals more of the heat arc's actual color rather than
+     tinting a single flat color. */
+  background:
+    conic-gradient(
+      from -135deg,
+      transparent 0deg,
+      transparent var(--eq-knob-fill),
+      rgba(20, 20, 24, 0.78) var(--eq-knob-fill),
+      rgba(20, 20, 24, 0.78) 270deg,
+      transparent 270deg,
+      transparent 360deg
+    ),
+    conic-gradient(
+      from -135deg,
+      #3a86ff 0deg,
+      #2ecc71 90deg,
+      #ffbe0b 180deg,
+      #e63946 270deg,
+      transparent 270deg,
+      transparent 360deg
+    );
+}
+
+.eq-knob[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.eq-knob::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background-color: var(--color-background-mute);
+}
+
+.eq-knob-indicator {
+  position: absolute;
+  inset: 0;
+}
+
+.eq-knob-pointer {
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 2px;
+  height: 9px;
+  border-radius: 1px;
+  background-color: var(--color-text);
+  transform: translateX(-50%);
+}
