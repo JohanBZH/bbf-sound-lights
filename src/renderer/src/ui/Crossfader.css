@@ -1,0 +1,18 @@
+.crossfader-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  background: linear-gradient(to right, #fb5607 0%, #8338ec 100%);
+}
+
+.crossfader-thumb {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background-color: var(--color-text);
+  transform: translate(-50%, -50%);
+}

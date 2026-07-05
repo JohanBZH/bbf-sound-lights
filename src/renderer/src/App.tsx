@@ -69,10 +69,10 @@ function App(): React.JSX.Element {
           <div className="col-start-1 row-span-2 row-start-1 min-h-0">
             <PlaylistPanel channel={1} />
           </div>
-          <div className="col-start-2 row-start-1 min-h-0 w-40">
+          <div className="col-start-2 row-start-1 min-h-0 w-20">
             <ChannelControl channel={1} />
           </div>
-          <div className="col-start-3 row-start-1 min-h-0 w-40">
+          <div className="col-start-3 row-start-1 min-h-0 w-20">
             <ChannelControl channel={2} />
           </div>
           <div className="col-start-4 row-span-2 row-start-1 min-h-0">

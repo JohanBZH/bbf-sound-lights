@@ -81,6 +81,12 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
     setDialogOpen(false)
   }
 
+  const accentTextClass = channel === 1 ? 'text-primary' : 'text-tertiary'
+  const accentOutlineClass =
+    channel === 1 ? 'border-primary/40 text-primary' : 'border-tertiary/40 text-tertiary'
+  const accentButtonClass =
+    channel === 1 ? 'bg-primary hover:bg-primary/90' : 'bg-tertiary hover:bg-tertiary/90'
+
   return (
     <div
       className="playlist-panel flex h-full w-full flex-col gap-2 rounded-lg border border-white/10 bg-background-soft p-3 text-text"
@@ -89,7 +95,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
       onDrop={handleDrop}
     >
       <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold text-primary">
+        <span className={cn('text-sm font-semibold', accentTextClass)}>
           Playlist {channel === 1 ? 'A' : 'B'}
         </span>
         <div className="flex items-center gap-2">
@@ -97,6 +103,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
             type="button"
             variant="outline"
             size="icon"
+            className={accentOutlineClass}
             aria-label={
               sortDirection === 'asc' ? 'Sort by name ascending' : 'Sort by name descending'
             }
@@ -104,7 +111,12 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           >
             {sortDirection === 'asc' ? <ArrowDown /> : <ArrowUp />}
           </Button>
-          <Button type="button" size="sm" onClick={() => setDialogOpen(true)}>
+          <Button
+            type="button"
+            size="sm"
+            className={accentButtonClass}
+            onClick={() => setDialogOpen(true)}
+          >
             <Save />
             Save
           </Button>
@@ -176,6 +188,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
         <Button
           type="button"
           size="icon"
+          className={accentButtonClass}
           aria-label={queue.playing ? 'Stop' : 'Play'}
           disabled={queue.focusIndex === null}
           onClick={() => togglePlayStop(channel)}
