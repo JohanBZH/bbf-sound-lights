@@ -18,8 +18,8 @@ export default function Crossfader({ value, onChange }: CrossfaderProps): React.
         className="w-40 accent-secondary"
       />
       <span className="flex w-40 justify-between">
-        <span>1</span>
-        <span>2</span>
+        <span>A</span>
+        <span>B</span>
       </span>
     </label>
   )

@@ -13,6 +13,7 @@ import {
 import { useAppStore } from '../store/appStore'
 import { assignSampleToPad } from './assignSampleToPad'
 import DeckModeTabs from './DeckModeTabs'
+import PadConfigPanel from './PadConfigPanel'
 import { cn } from '../lib/utils'
 import './PadGrid.css'
 
@@ -35,6 +36,7 @@ interface PadProps {
   onPadClick: (padId: PadId) => void
   hiddenIndicator?: HiddenIndicator | null
   borderColorClass: string
+  className?: string
 }
 
 function Pad({
@@ -43,7 +45,8 @@ function Pad({
   selected,
   onPadClick,
   hiddenIndicator,
-  borderColorClass
+  borderColorClass,
+  className
 }: PadProps): React.JSX.Element {
   const sampleName = useAppStore((state) => state.pads[padId].sampleName)
   const renamePad = useAppStore((state) => state.renamePad)
@@ -74,6 +77,10 @@ function Pad({
   }
 
   const startEditing = (event: React.MouseEvent): void => {
+    // Right-click (not double-click): a double-click's first click already selects the pad,
+    // which can resize/reflow the grid (e.g. opening PadConfigPanel) before the second click
+    // lands, making double-click unreliable. A single right-click has no such race.
+    event.preventDefault()
     if (!sampleName) {
       return
     }
@@ -95,7 +102,7 @@ function Pad({
 
   return (
     <div
-      className={cn('pad', borderColorClass)}
+      className={cn('pad', borderColorClass, className)}
       data-testid={`pad-${padId}`}
       data-selected={selected}
       onClick={() => onPadClick(padId)}
@@ -127,7 +134,7 @@ function Pad({
           }}
         />
       ) : (
-        <span className="pad-sample-name" onDoubleClick={startEditing}>
+        <span className="pad-sample-name" onContextMenu={startEditing}>
           {sampleName ?? 'Empty'}
         </span>
       )}
@@ -135,38 +142,85 @@ function Pad({
   )
 }
 
-interface PadGroupProps {
+const EXTRA_PAD_LABELS = ['-', '+', 'Sync']
+
+interface DeckPadsGridProps {
+  deckNumber: 1 | 2
   title: string
-  padIds: PadId[]
+  activePadIds: PadId[]
   selectedPadId: PadId | null
   onPadClick: (padId: PadId) => void
   hiddenIndicators: (HiddenIndicator | null)[]
   borderColorClass: string
 }
 
-function PadGroup({
+// One unified 4-column grid combining the 3 always-visible extra pads (-, +, Sync) with the
+// 4 numbered mode pads, so every cell genuinely divides the deck's width into quarters --
+// previously these were two separate flex containers side by side, which only sized to their
+// own content and left the row far short of the deck's full width. Sync spans 2 columns (the
+// same width as - and + combined) and, left to grid auto-placement, lands at the start of row
+// 2 for deck A (after 4 single-column cells fill row 1) or the end of row 2 for deck B.
+function DeckPadsGrid({
+  deckNumber,
   title,
-  padIds,
+  activePadIds,
   selectedPadId,
   onPadClick,
   hiddenIndicators,
   borderColorClass
-}: PadGroupProps): React.JSX.Element {
+}: DeckPadsGridProps): React.JSX.Element {
+  const [minusPadId, plusPadId, syncPadId] = extraPadIdsForDeck(deckNumber)
+  const [pad1, pad2, pad3, pad4] = activePadIds
+
+  const extraPad = (padId: PadId, label: string, className?: string): React.JSX.Element => (
+    <Pad
+      key={padId}
+      padId={padId}
+      label={label}
+      selected={padId === selectedPadId}
+      onPadClick={onPadClick}
+      borderColorClass={borderColorClass}
+      className={className}
+    />
+  )
+
+  const numberedPad = (padId: PadId, index: number): React.JSX.Element => (
+    <Pad
+      key={padId}
+      padId={padId}
+      label={String(index + 1)}
+      selected={padId === selectedPadId}
+      onPadClick={onPadClick}
+      hiddenIndicator={hiddenIndicators[index] ?? null}
+      borderColorClass={borderColorClass}
+    />
+  )
+
   return (
-    <div className="pad-group">
+    <div className="pad-group flex-1">
       <h3>{title}</h3>
-      <div className="pad-group-grid">
-        {padIds.map((padId, index) => (
-          <Pad
-            key={padId}
-            padId={padId}
-            label={String(index + 1)}
-            selected={padId === selectedPadId}
-            onPadClick={onPadClick}
-            hiddenIndicator={hiddenIndicators[index] ?? null}
-            borderColorClass={borderColorClass}
-          />
-        ))}
+      <div className="deck-pads-grid">
+        {deckNumber === 1 ? (
+          <>
+            {extraPad(minusPadId, EXTRA_PAD_LABELS[0])}
+            {extraPad(plusPadId, EXTRA_PAD_LABELS[1])}
+            {numberedPad(pad1, 0)}
+            {numberedPad(pad2, 1)}
+            {extraPad(syncPadId, EXTRA_PAD_LABELS[2], 'col-span-2')}
+            {numberedPad(pad3, 2)}
+            {numberedPad(pad4, 3)}
+          </>
+        ) : (
+          <>
+            {numberedPad(pad1, 0)}
+            {numberedPad(pad2, 1)}
+            {extraPad(minusPadId, EXTRA_PAD_LABELS[0])}
+            {extraPad(plusPadId, EXTRA_PAD_LABELS[1])}
+            {numberedPad(pad3, 2)}
+            {numberedPad(pad4, 3)}
+            {extraPad(syncPadId, EXTRA_PAD_LABELS[2], 'col-span-2')}
+          </>
+        )}
       </div>
     </div>
   )
@@ -195,6 +249,11 @@ function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): R
   })
 
   const borderColorClass = DECK_MODE_BORDER_COLOR[activeMode]
+  // Pad config (channel/playback mode/gain trim) shows inline in this deck's own row, next to
+  // its extra pads -- only when the currently-selected pad actually belongs to this deck, so
+  // it never shows for the other deck's selection. The other pads share whatever width is
+  // left via flex, so they visibly shrink/grow as this column appears/disappears.
+  const showConfig = selectedPadId !== null && selectedPadId.startsWith(`deck${deckNumber}-`)
 
   return (
     <section
@@ -210,82 +269,27 @@ function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): R
       <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber === 1 ? 'A' : 'B'}</h2>
       <DeckModeTabs deckNumber={deckNumber} />
       <div className="flex gap-2">
-        {deckNumber === 1 && (
-          <ExtraPadsColumn
-            deckNumber={deckNumber}
-            selectedPadId={selectedPadId}
-            onPadClick={onPadClick}
-            borderColorClass={borderColorClass}
-          />
+        {deckNumber === 1 && showConfig && (
+          <div className="w-44 shrink-0">
+            <PadConfigPanel padId={selectedPadId} />
+          </div>
         )}
-        <PadGroup
+        <DeckPadsGrid
+          deckNumber={deckNumber}
           title={DECK_MODE_LABEL[activeMode]}
-          padIds={activePadIds}
+          activePadIds={activePadIds}
           selectedPadId={selectedPadId}
           onPadClick={onPadClick}
           hiddenIndicators={hiddenIndicators}
           borderColorClass={borderColorClass}
         />
-        {deckNumber === 2 && (
-          <ExtraPadsColumn
-            deckNumber={deckNumber}
-            selectedPadId={selectedPadId}
-            onPadClick={onPadClick}
-            borderColorClass={borderColorClass}
-          />
+        {deckNumber === 2 && showConfig && (
+          <div className="w-44 shrink-0">
+            <PadConfigPanel padId={selectedPadId} />
+          </div>
         )}
       </div>
     </section>
-  )
-}
-
-const EXTRA_PAD_LABELS = ['-', '+', 'Sync']
-
-interface ExtraPadsColumnProps {
-  deckNumber: 1 | 2
-  selectedPadId: PadId | null
-  onPadClick: (padId: PadId) => void
-  borderColorClass: string
-}
-
-// 3 extra sample pads per deck (labeled -, +, Sync) that stay visible/triggerable no matter
-// which mode tab is active -- unlike the 4 numbered pads, they're not filtered by
-// padIdsForDeckMode. Laid out as a 2-row block (- and + side by side, Sync spanning below) so
-// it lines up with the 2-row 1-4 grid it sits beside -- left of it for deck A, right for deck B.
-function ExtraPadsColumn({
-  deckNumber,
-  selectedPadId,
-  onPadClick,
-  borderColorClass
-}: ExtraPadsColumnProps): React.JSX.Element {
-  const [minusPadId, plusPadId, syncPadId] = extraPadIdsForDeck(deckNumber)
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-1 gap-2">
-        <Pad
-          padId={minusPadId}
-          label={EXTRA_PAD_LABELS[0]}
-          selected={minusPadId === selectedPadId}
-          onPadClick={onPadClick}
-          borderColorClass={borderColorClass}
-        />
-        <Pad
-          padId={plusPadId}
-          label={EXTRA_PAD_LABELS[1]}
-          selected={plusPadId === selectedPadId}
-          onPadClick={onPadClick}
-          borderColorClass={borderColorClass}
-        />
-      </div>
-      <Pad
-        padId={syncPadId}
-        label={EXTRA_PAD_LABELS[2]}
-        selected={syncPadId === selectedPadId}
-        onPadClick={onPadClick}
-        borderColorClass={borderColorClass}
-      />
-    </div>
   )
 }
 

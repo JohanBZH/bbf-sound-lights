@@ -40,9 +40,12 @@
   margin-bottom: 6px;
 }
 
-.pad-group-grid {
+/* One unified 4-column grid holding both the 3 extra pads (-, +, Sync) and the 4 numbered mode
+   pads -- so every cell genuinely divides the deck's available width into quarters, with Sync
+   spanning 2 columns (see DeckPadsGrid in PadGrid.tsx for cell order/placement). */
+.deck-pads-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
 
@@ -103,12 +106,12 @@
 }
 
 .pad-label {
-  font-size: 11px;
+  font-size: 20px;
   text-align: center;
   color: var(--color-text);
 }
 
 .pad-sample-name {
-  font-size: 10px;
+  font-size: 16px;
   color: var(--color-secondary);
 }

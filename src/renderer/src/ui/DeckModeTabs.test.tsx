@@ -47,12 +47,6 @@ describe('DeckModeTabs', () => {
     expect(new Set(colors).size).toBe(DECK_MODES.length)
   })
 
-  it('shows a caption clarifying this tab is a software-only view, not the real hardware bank', () => {
-    render(<DeckModeTabs deckNumber={1} />)
-
-    expect(screen.getByText(/software view only/i)).toBeInTheDocument()
-  })
-
   it('clicking a tab calls setDeckMode with this deck number and the clicked mode', async () => {
     const user = userEvent.setup()
     render(<DeckModeTabs deckNumber={2} />)

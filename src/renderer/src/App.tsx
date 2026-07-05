@@ -9,7 +9,6 @@ import SampleLibrary from './ui/SampleLibrary'
 import PresetManager from './ui/PresetManager'
 import PlaylistLibrary from './ui/PlaylistLibrary'
 import PlaylistPanel from './ui/PlaylistPanel'
-import PadConfigPanel from './ui/PadConfigPanel'
 import ConnectionStatus from './ui/ConnectionStatus'
 import ChannelControl from './ui/ChannelControl'
 import Crossfader from './ui/Crossfader'
@@ -56,14 +55,12 @@ function App(): React.JSX.Element {
         </div>
       </div>
 
-      {/* Column 2: pad config, decks (alone in their row), then a 2-row/4-col grid:
-          PlaylistA (col 1, spans both rows) | ControlA (col 2, row 1) | ControlB (col 3,
-          row 1) | PlaylistB (col 4, spans both rows), with the Crossfader beneath the
-          controls (col 2-3, row 2) -- row 2 sized to just the crossfader's height so the
-          controls above get the rest. */}
+      {/* Column 2: decks (alone in their row -- pad config is now inline within each deck's
+          own row, next to its extra pads), then a 2-row/4-col grid: PlaylistA (col 1, spans
+          both rows) | ControlA (col 2, row 1) | ControlB (col 3, row 1) | PlaylistB (col 4,
+          spans both rows), with the Crossfader beneath the controls (col 2-3, row 2) -- row 2
+          sized to just the crossfader's height so the controls above get the rest. */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-        <PadConfigPanel padId={selectedPadId} />
-
         <div className="flex justify-center gap-3">
           <PadGrid selectedPadId={selectedPadId} onPadClick={handlePadClick} />
         </div>

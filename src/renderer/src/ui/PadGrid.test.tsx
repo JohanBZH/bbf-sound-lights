@@ -28,6 +28,27 @@ beforeEach(() => {
 })
 
 describe('PadGrid', () => {
+  it('shows no pad config panel when nothing is selected', () => {
+    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+    expect(screen.queryByText(/channel 1/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/channel 2/i)).not.toBeInTheDocument()
+  })
+
+  it('selecting a deck1 pad shows its config panel inline in deck 1, not deck 2', () => {
+    render(<PadGrid selectedPadId="deck1-sampler-1" onPadClick={vi.fn()} />)
+
+    expect(screen.getByText(/channel 1/i)).toBeInTheDocument()
+    expect(screen.queryByText(/channel 2/i)).not.toBeInTheDocument()
+  })
+
+  it('selecting a deck2 pad shows its config panel inline in deck 2, not deck 1', () => {
+    render(<PadGrid selectedPadId="deck2-sampler-1" onPadClick={vi.fn()} />)
+
+    expect(screen.getByText(/channel 2/i)).toBeInTheDocument()
+    expect(screen.queryByText(/channel 1/i)).not.toBeInTheDocument()
+  })
+
   it('renders exactly the 8 mode pads plus 6 always-visible extra pads (14 total)', () => {
     render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
 
@@ -35,6 +56,44 @@ describe('PadGrid', () => {
       expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
     }
     expect(screen.getAllByTestId(/^pad-/)).toHaveLength(14)
+  })
+
+  it('lays out deck A as one 4-column grid: -,+,1,2 then Sync(span 2),3,4', () => {
+    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+    const grid = screen.getByTestId('pad-deck1-extra-1').closest('.deck-pads-grid') as HTMLElement
+    const cells = Array.from(grid.children)
+    const testIds = cells.map((cell) => cell.getAttribute('data-testid'))
+
+    expect(testIds).toEqual([
+      'pad-deck1-extra-1',
+      'pad-deck1-extra-2',
+      'pad-deck1-sampler-1',
+      'pad-deck1-sampler-2',
+      'pad-deck1-extra-3',
+      'pad-deck1-sampler-3',
+      'pad-deck1-sampler-4'
+    ])
+    expect(screen.getByTestId('pad-deck1-extra-3')).toHaveClass('col-span-2')
+  })
+
+  it('lays out deck B as one 4-column grid: 1,2,-,+ then 3,4,Sync(span 2)', () => {
+    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+    const grid = screen.getByTestId('pad-deck2-extra-1').closest('.deck-pads-grid') as HTMLElement
+    const cells = Array.from(grid.children)
+    const testIds = cells.map((cell) => cell.getAttribute('data-testid'))
+
+    expect(testIds).toEqual([
+      'pad-deck2-sampler-1',
+      'pad-deck2-sampler-2',
+      'pad-deck2-extra-1',
+      'pad-deck2-extra-2',
+      'pad-deck2-sampler-3',
+      'pad-deck2-sampler-4',
+      'pad-deck2-extra-3'
+    ])
+    expect(screen.getByTestId('pad-deck2-extra-3')).toHaveClass('col-span-2')
   })
 
   it('does not render pads from a deck hidden (non-active) groups', () => {
@@ -204,14 +263,14 @@ describe('PadGrid', () => {
     expect(assignSampleToPadMock).not.toHaveBeenCalledWith('deck1-sampler-2', '/music/b.wav')
   })
 
-  it("double-clicking an assigned pad's sample name shows an editable input", async () => {
+  it("right-clicking an assigned pad's sample name shows an editable input", async () => {
     act(() => {
       useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
     })
     const user = userEvent.setup()
     render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
 
-    await user.dblClick(screen.getByText('kick'))
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByText('kick') })
 
     expect(screen.getByDisplayValue('kick')).toBeInTheDocument()
   })
@@ -223,7 +282,7 @@ describe('PadGrid', () => {
     const user = userEvent.setup()
     render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
 
-    await user.dblClick(screen.getByText('kick'))
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByText('kick') })
     const input = screen.getByDisplayValue('kick')
     await user.clear(input)
     await user.type(input, 'my kick{Enter}')
@@ -240,7 +299,7 @@ describe('PadGrid', () => {
     const user = userEvent.setup()
     render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
 
-    await user.dblClick(screen.getByText('kick'))
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByText('kick') })
     const input = screen.getByDisplayValue('kick')
     await user.clear(input)
     await user.type(input, 'discard me{Escape}')
@@ -249,11 +308,14 @@ describe('PadGrid', () => {
     expect(screen.getByText('kick')).toBeInTheDocument()
   })
 
-  it('double-clicking an unassigned ("Empty") pad does not enter edit mode', async () => {
+  it('right-clicking an unassigned ("Empty") pad does not enter edit mode', async () => {
     const user = userEvent.setup()
     render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
 
-    await user.dblClick(screen.getByTestId('pad-deck1-sampler-2'))
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: screen.getByTestId('pad-deck1-sampler-2')
+    })
 
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
