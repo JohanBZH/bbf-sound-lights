@@ -16,14 +16,17 @@
   gap: 12px;
   padding: 12px;
   border-radius: 8px;
-  border: 1px solid var(--color-tertiary);
-  background-color: var(--color-background-soft);
+  /* Border color and background are intentionally left unset here -- they're applied per-deck
+     via, respectively, a Tailwind border-{color} utility class and an inline color-mix()
+     style, both matching the deck's active mode tab (see DeckPanel in PadGrid.tsx), not a
+     fixed color. */
+  border-width: 1px;
+  border-style: solid;
 }
 
 .deck-panel h2 {
   font-size: 16px;
   font-weight: 700;
-  color: var(--color-primary);
   text-align: center;
   margin-bottom: 4px;
 }
@@ -51,7 +54,11 @@
   gap: 4px;
   padding: 8px;
   border-radius: 6px;
-  border: 1px solid var(--color-tertiary);
+  /* Border color intentionally left unset here -- applied per-pad via a Tailwind
+     border-{color} utility class matching the deck's active mode tab (see Pad in
+     PadGrid.tsx), not a fixed color. */
+  border-width: 1px;
+  border-style: solid;
   background-color: var(--color-background-mute);
   min-width: 80px;
   cursor: pointer;

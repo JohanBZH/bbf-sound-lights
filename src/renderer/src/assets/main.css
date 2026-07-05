@@ -1,6 +1,12 @@
 @import 'tailwindcss';
 
-@theme {
+/* `static` (not the default, tree-shaken `@theme`) -- these colors are looked up dynamically
+   via DECK_MODE_COLOR[mode] in deckMode.ts rather than typed as literal utility classes
+   anywhere Tailwind's scanner can see them as "used", so Tailwind was dropping
+   --color-quaternary (and would drop any of the others too, given a different usage pattern)
+   from the compiled CSS entirely -- not a missing/wrong color, an empty custom property.
+   `static` always emits every variable in this block regardless of detected usage. */
+@theme static {
   --color-primary: #fb5607;
   --color-secondary: #3a86ff;
   --color-tertiary: #8338ec;
@@ -13,6 +19,18 @@
   --color-text: rgba(255, 255, 245, 0.86);
   --color-text-muted: rgba(235, 235, 245, 0.6);
 }
+
+/* Explicit safelist for the DECK_MODE_COLOR/DECK_MODE_BORDER_COLOR/DECK_MODE_TEXT_COLOR utility
+   classes (deckMode.ts) -- they're only ever looked up dynamically via a computed object
+   property (DECK_MODE_COLOR[mode]), never typed as a literal className anywhere, and
+   Tailwind's candidate scanner proved unreliable at finding them that way (empirically: it
+   generated some of the 8 but silently dropped others, inconsistently, even though
+   `@theme static` above guarantees the underlying CSS variables always exist). `@source
+   inline(...)` forces these exact utilities to always be generated, regardless of scanner
+   detection. */
+@source inline(
+  "bg-primary bg-secondary bg-tertiary bg-quaternary border-primary border-secondary border-tertiary border-quaternary text-primary text-secondary text-tertiary text-quaternary"
+);
 
 html,
 body {

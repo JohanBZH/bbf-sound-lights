@@ -21,6 +21,36 @@ export const DECK_MODE_COLOR: Record<DeckMode, string> = {
   effect: 'bg-quaternary'
 }
 
+// Same 4 colors as DECK_MODE_COLOR, as a border-* utility instead of bg-* -- used by the deck
+// panel's own border AND every pad tile's border within it, so the whole deck (outline +
+// every button) follows its active mode tab, not a fixed color.
+export const DECK_MODE_BORDER_COLOR: Record<DeckMode, string> = {
+  sampler: 'border-primary',
+  loop: 'border-secondary',
+  hotcue: 'border-tertiary',
+  effect: 'border-quaternary'
+}
+
+// Same 4 colors again, as a text-* utility -- used for the "Deck 1"/"Deck 2" title so it also
+// reads as belonging to the active mode.
+export const DECK_MODE_TEXT_COLOR: Record<DeckMode, string> = {
+  sampler: 'text-primary',
+  loop: 'text-secondary',
+  hotcue: 'text-tertiary',
+  effect: 'text-quaternary'
+}
+
+// The raw CSS custom property backing each mode's color -- used (not as a Tailwind utility) to
+// mix a very light tint of the active mode's color into the deck panel's normal background via
+// color-mix(), so the whole panel reads as "which tab am I on" at a glance without losing the
+// panel's normal dark card backdrop.
+export const DECK_MODE_CSS_VARIABLE: Record<DeckMode, string> = {
+  sampler: '--color-primary',
+  loop: '--color-secondary',
+  hotcue: '--color-tertiary',
+  effect: '--color-quaternary'
+}
+
 export const isSamplerPad = (id: PadId): boolean => id.includes('-sampler-')
 export const isLoopPad = (id: PadId): boolean => id.includes('-loop-') || id.includes('-reloop-')
 export const isHotcuePad = (id: PadId): boolean => id.includes('-hotcue-')

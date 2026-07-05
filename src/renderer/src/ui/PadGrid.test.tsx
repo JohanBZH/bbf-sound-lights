@@ -253,6 +253,80 @@ describe('PadGrid', () => {
     })
   })
 
+  describe('deck panel border follows the active mode tab', () => {
+    it('defaults to the sampler mode border color', () => {
+      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+      expect(document.querySelector('.deck-panel-1')).toHaveClass('border-primary')
+    })
+
+    it('switching a deck tab updates that deck border color to match', async () => {
+      const user = userEvent.setup()
+      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+      await user.click(screen.getByTestId('deck-1-mode-tab-effect'))
+
+      expect(document.querySelector('.deck-panel-1')).toHaveClass('border-quaternary')
+      expect(document.querySelector('.deck-panel-1')).not.toHaveClass('border-primary')
+    })
+
+    it('switching deck 1 does not change deck 2 border color', async () => {
+      const user = userEvent.setup()
+      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+      await user.click(screen.getByTestId('deck-1-mode-tab-hotcue'))
+
+      expect(document.querySelector('.deck-panel-1')).toHaveClass('border-tertiary')
+      expect(document.querySelector('.deck-panel-2')).toHaveClass('border-primary')
+    })
+
+    it('every pad tile in the deck also gets the active mode border color, not just the panel', async () => {
+      const user = userEvent.setup()
+      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+      await user.click(screen.getByTestId('deck-1-mode-tab-effect'))
+
+      for (const padId of padIdsForDeckMode(1, 'effect')) {
+        expect(screen.getByTestId(`pad-${padId}`)).toHaveClass('border-quaternary')
+      }
+    })
+
+    it('switching a pad tile mode updates its border away from the previous mode color', async () => {
+      const user = userEvent.setup()
+      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+      await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
+
+      for (const padId of padIdsForDeckMode(1, 'loop')) {
+        expect(screen.getByTestId(`pad-${padId}`)).toHaveClass('border-secondary')
+        expect(screen.getByTestId(`pad-${padId}`)).not.toHaveClass('border-primary')
+      }
+    })
+
+    it('the "Deck N" title text color also follows the active mode', async () => {
+      const user = userEvent.setup()
+      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+      expect(screen.getByText('Deck 1')).toHaveClass('text-primary')
+
+      await user.click(screen.getByTestId('deck-1-mode-tab-hotcue'))
+
+      expect(screen.getByText('Deck 1')).toHaveClass('text-tertiary')
+    })
+
+    it('the panel background is tinted with a color-mix of the active mode color', async () => {
+      const user = userEvent.setup()
+      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+
+      const panel = document.querySelector('.deck-panel-1') as HTMLElement
+      expect(panel.style.backgroundColor).toContain('--color-primary')
+
+      await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
+
+      expect(panel.style.backgroundColor).toContain('--color-secondary')
+    })
+  })
+
   describe('hidden-tab "still playing" indicator', () => {
     beforeEach(() => {
       act(() => {

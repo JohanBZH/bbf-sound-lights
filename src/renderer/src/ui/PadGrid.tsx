@@ -2,8 +2,11 @@ import { useState } from 'react'
 import type { PadId } from '../../../shared/types/padId'
 import {
   DECK_MODES,
+  DECK_MODE_BORDER_COLOR,
   DECK_MODE_COLOR,
+  DECK_MODE_CSS_VARIABLE,
   DECK_MODE_LABEL,
+  DECK_MODE_TEXT_COLOR,
   padIdsForDeckMode,
   type DeckMode
 } from '../../../shared/types/deckMode'
@@ -36,9 +39,16 @@ interface PadProps {
   selected: boolean
   onPadClick: (padId: PadId) => void
   hiddenIndicator?: HiddenIndicator | null
+  borderColorClass: string
 }
 
-function Pad({ padId, selected, onPadClick, hiddenIndicator }: PadProps): React.JSX.Element {
+function Pad({
+  padId,
+  selected,
+  onPadClick,
+  hiddenIndicator,
+  borderColorClass
+}: PadProps): React.JSX.Element {
   const sampleName = useAppStore((state) => state.pads[padId].sampleName)
   const renamePad = useAppStore((state) => state.renamePad)
   const [isEditing, setIsEditing] = useState(false)
@@ -89,7 +99,7 @@ function Pad({ padId, selected, onPadClick, hiddenIndicator }: PadProps): React.
 
   return (
     <div
-      className="pad"
+      className={cn('pad', borderColorClass)}
       data-testid={`pad-${padId}`}
       data-selected={selected}
       onClick={() => onPadClick(padId)}
@@ -135,6 +145,7 @@ interface PadGroupProps {
   selectedPadId: PadId | null
   onPadClick: (padId: PadId) => void
   hiddenIndicators: (HiddenIndicator | null)[]
+  borderColorClass: string
 }
 
 function PadGroup({
@@ -142,7 +153,8 @@ function PadGroup({
   padIds,
   selectedPadId,
   onPadClick,
-  hiddenIndicators
+  hiddenIndicators,
+  borderColorClass
 }: PadGroupProps): React.JSX.Element {
   return (
     <div className="pad-group">
@@ -155,6 +167,7 @@ function PadGroup({
             selected={padId === selectedPadId}
             onPadClick={onPadClick}
             hiddenIndicator={hiddenIndicators[index] ?? null}
+            borderColorClass={borderColorClass}
           />
         ))}
       </div>
@@ -184,9 +197,20 @@ function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): R
     return null
   })
 
+  const borderColorClass = DECK_MODE_BORDER_COLOR[activeMode]
+
   return (
-    <section className={`deck-panel deck-panel-${deckNumber}`}>
-      <h2>Deck {deckNumber}</h2>
+    <section
+      className={cn('deck-panel', `deck-panel-${deckNumber}`, borderColorClass)}
+      style={{
+        // A very light tint of the active mode's color mixed into the panel's normal dark
+        // background -- not a Tailwind utility, since Tailwind has no "mix these two theme
+        // colors" utility; this keeps the panel's usual card backdrop while still making the
+        // active mode unmistakable at a glance.
+        backgroundColor: `color-mix(in oklab, var(${DECK_MODE_CSS_VARIABLE[activeMode]}) 12%, var(--color-background-soft))`
+      }}
+    >
+      <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber}</h2>
       <DeckModeTabs deckNumber={deckNumber} />
       <PadGroup
         title={DECK_MODE_LABEL[activeMode]}
@@ -194,6 +218,7 @@ function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): R
         selectedPadId={selectedPadId}
         onPadClick={onPadClick}
         hiddenIndicators={hiddenIndicators}
+        borderColorClass={borderColorClass}
       />
     </section>
   )
