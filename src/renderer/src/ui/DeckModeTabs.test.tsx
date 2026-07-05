@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom/vitest'
 import DeckModeTabs from './DeckModeTabs'
 import { useAppStore } from '../store/appStore'
+import { DECK_MODES, DECK_MODE_COLOR } from '../../../shared/types/deckMode'
 
 afterEach(cleanup)
 
@@ -29,6 +30,21 @@ describe('DeckModeTabs', () => {
 
     expect(screen.getByTestId('deck-1-mode-tab-hotcue')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByTestId('deck-1-mode-tab-sampler')).toHaveAttribute('aria-selected', 'false')
+  })
+
+  it.each(DECK_MODES)(
+    'the selected %s tab uses its own DECK_MODE_COLOR, not a single shared color',
+    (mode) => {
+      useAppStore.getState().setDeckMode(1, mode)
+      render(<DeckModeTabs deckNumber={1} />)
+
+      expect(screen.getByTestId(`deck-1-mode-tab-${mode}`)).toHaveClass(DECK_MODE_COLOR[mode])
+    }
+  )
+
+  it('every deck mode maps to a different color class', () => {
+    const colors = DECK_MODES.map((mode) => DECK_MODE_COLOR[mode])
+    expect(new Set(colors).size).toBe(DECK_MODES.length)
   })
 
   it('clicking a tab calls setDeckMode with this deck number and the clicked mode', async () => {

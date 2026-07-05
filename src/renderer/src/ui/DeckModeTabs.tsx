@@ -1,4 +1,4 @@
-import { DECK_MODES, DECK_MODE_LABEL } from '../../../shared/types/deckMode'
+import { DECK_MODES, DECK_MODE_COLOR, DECK_MODE_LABEL } from '../../../shared/types/deckMode'
 import { useAppStore } from '../store/appStore'
 import { cn } from '../lib/utils'
 
@@ -24,7 +24,9 @@ export default function DeckModeTabs({ deckNumber }: DeckModeTabsProps): React.J
             onClick={() => setDeckMode(deckNumber, mode)}
             className={cn(
               'flex-1 rounded-md px-2 py-1 text-xs font-medium uppercase tracking-wide transition-colors',
-              selected ? 'bg-primary text-white' : 'bg-white/10 text-text-muted hover:bg-white/15'
+              selected
+                ? `${DECK_MODE_COLOR[mode]} text-white`
+                : 'bg-white/10 text-text-muted hover:bg-white/15'
             )}
           >
             {DECK_MODE_LABEL[mode]}

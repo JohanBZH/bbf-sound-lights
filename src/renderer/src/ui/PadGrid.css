@@ -2,8 +2,10 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  gap: 24px;
-  padding: 16px;
+  /* Matches the 12px (gap-3) Tailwind gap used everywhere else in App.tsx's layout -- this
+     was previously 24px + its own 16px padding, making the space around the deck row wider
+     than any other gap in the layout. */
+  gap: 12px;
   width: 100%;
 }
 

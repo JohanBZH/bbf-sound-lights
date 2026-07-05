@@ -149,6 +149,9 @@ function createWindow(): void {
   })
 
   window.on('ready-to-show', () => {
+    // Maximized, not `fullscreen: true` -- fills the screen while keeping the OS window
+    // chrome (title bar/borders), unlike true fullscreen which hides them.
+    window.maximize()
     window.show()
   })
 
