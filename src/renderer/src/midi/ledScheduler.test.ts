@@ -43,7 +43,9 @@ describe('initLedScheduler', () => {
           padId,
           { ...state.pads[padId], filePath: null, playing: false }
         ])
-      ) as typeof state.pads
+      ) as typeof state.pads,
+      deck1Mode: 'sampler',
+      deck2Mode: 'sampler'
     }))
   })
 
@@ -93,5 +95,44 @@ describe('initLedScheduler', () => {
     )
 
     expect(firstCall?.[0][2]).not.toBe(secondCall?.[0][2])
+  })
+
+  it('does not send LED updates for a playing pad in a deck’s hidden (non-active) group', () => {
+    const send = vi.fn()
+    setLedOutput({ send } as unknown as MIDIOutput)
+    // deck1 stays in its default 'sampler' mode -- 'deck1-hotcue-1-activate' belongs to the
+    // hidden 'hotcue' group and must never reach the physical LEDs while hidden.
+    useAppStore.getState().assignSample('deck1-hotcue-1-activate', '/music/kick.wav', 'kick')
+    useAppStore.setState((state) => ({
+      pads: {
+        ...state.pads,
+        'deck1-hotcue-1-activate': { ...state.pads['deck1-hotcue-1-activate'], playing: true }
+      }
+    }))
+
+    initLedScheduler()
+    vi.advanceTimersByTime(300)
+
+    const hiddenCall = send.mock.calls.find(
+      (call) => call[0][1] === PAD_ID_TO_NOTE['deck1-hotcue-1-activate']
+    )
+    expect(hiddenCall).toBeUndefined()
+  })
+
+  it('sends LED updates only for the 4 pads of each deck’s currently active mode', () => {
+    const send = vi.fn()
+    setLedOutput({ send } as unknown as MIDIOutput)
+    useAppStore.getState().setDeckMode(1, 'loop')
+    useAppStore.getState().assignSample('deck1-loop-in', '/music/kick.wav', 'kick')
+    // now-hidden sampler pad on the same deck, also assigned -- must not be sent either.
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+
+    initLedScheduler()
+    vi.advanceTimersByTime(300)
+
+    expect(send).toHaveBeenCalledWith([0x90, PAD_ID_TO_NOTE['deck1-loop-in'], 0x7f])
+    expect(send.mock.calls.some((call) => call[0][1] === PAD_ID_TO_NOTE['deck1-sampler-1'])).toBe(
+      false
+    )
   })
 })

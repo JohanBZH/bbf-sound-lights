@@ -1,5 +1,6 @@
 import { useAppStore } from '../store/appStore'
-import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
+import type { PadId } from '../../../shared/types/padId'
+import { padIdsForDeckMode } from '../../../shared/types/deckMode'
 import { PAD_ID_TO_NOTE } from './controllerProfile'
 
 const LED_INTERVAL_MS = 300
@@ -39,10 +40,17 @@ export function setLedOutput(output: MIDIOutput | null): void {
 function runTick(): void {
   if (!ledOutput) return
   tick += 1
-  const pads = useAppStore.getState().pads
+  const state = useAppStore.getState()
+  // The physical LEDs strictly follow whichever tab is currently displayed per deck -- a pad
+  // still playing in a hidden (non-active) group must never reach the hardware, since that
+  // grid position's real LED is lit for whatever the hardware itself is displaying.
+  const visiblePadIds: PadId[] = [
+    ...padIdsForDeckMode(1, state.deck1Mode),
+    ...padIdsForDeckMode(2, state.deck2Mode)
+  ]
 
-  for (const padId of ALL_PAD_IDS) {
-    const condition = computeLedState(pads[padId])
+  for (const padId of visiblePadIds) {
+    const condition = computeLedState(state.pads[padId])
     const frame = ledFrameOn(condition, tick)
 
     if (condition === 'blinking' || lastFrame.get(padId) !== frame) {

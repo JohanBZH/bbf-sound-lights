@@ -127,6 +127,14 @@ describe('audioEngine', () => {
     expect(limiter.ratio.value).toBeGreaterThan(1)
   })
 
+  it('getChannelVolumeInput exposes each channel volume gain node after init', async () => {
+    const { getChannelVolumeInput } = await import('./audioEngine')
+
+    expect(getChannelVolumeInput(1)).toBeTruthy()
+    expect(getChannelVolumeInput(2)).toBeTruthy()
+    expect(getChannelVolumeInput(1)).not.toBe(getChannelVolumeInput(2))
+  })
+
   it('one-shot-retrigger: a second press stops the first instance and starts a fresh one — no overlap', () => {
     useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
     useAppStore.getState().padPressed('deck1-sampler-1')

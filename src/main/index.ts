@@ -8,11 +8,17 @@ import type { DirEntry } from '../shared/types/ipc'
 import type { ImportedFile } from '../shared/types/importedFile'
 import type { Preset } from '../shared/types/preset'
 import { readPreset, writePreset, listPresets, deletePreset } from './presetStore'
+import type { Playlist } from '../shared/types/playlist'
+import { readPlaylist, writePlaylist, listPlaylists, deletePlaylist } from './playlistStore'
 
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
 
 function presetsDir(): string {
   return join(app.getPath('userData'), 'presets')
+}
+
+function playlistsDir(): string {
+  return join(app.getPath('userData'), 'playlists')
 }
 
 // AD-1: main process is the only thing that touches the filesystem. Errors (missing/
@@ -72,6 +78,20 @@ async function addImportedFiles(filePaths: string[]): Promise<ImportedFile[]> {
   await fs.mkdir(app.getPath('userData'), { recursive: true })
   await fs.writeFile(importedFilesPath(), JSON.stringify(updated, null, 2), 'utf-8')
   return updated
+}
+
+async function removeImportedFiles(filePaths: string[]): Promise<ImportedFile[]> {
+  const existing = await readImportedFiles()
+  const removalSet = new Set(filePaths)
+  const updated = existing.filter((file) => !removalSet.has(file.path))
+  await fs.mkdir(app.getPath('userData'), { recursive: true })
+  await fs.writeFile(importedFilesPath(), JSON.stringify(updated, null, 2), 'utf-8')
+  return updated
+}
+
+async function clearImportedFiles(): Promise<void> {
+  await fs.mkdir(app.getPath('userData'), { recursive: true })
+  await fs.writeFile(importedFilesPath(), JSON.stringify([], null, 2), 'utf-8')
 }
 
 async function showOpenAudioFileDialog(window: BrowserWindow): Promise<string[]> {
@@ -175,6 +195,10 @@ app.whenReady().then(() => {
   ipcMain.handle('library:addImportedFiles', (_event, filePaths: string[]) =>
     addImportedFiles(filePaths)
   )
+  ipcMain.handle('library:removeImportedFiles', (_event, filePaths: string[]) =>
+    removeImportedFiles(filePaths)
+  )
+  ipcMain.handle('library:clearImportedFiles', () => clearImportedFiles())
   ipcMain.handle('dialog:showOpenAudioFileDialog', (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
     return window ? showOpenAudioFileDialog(window) : Promise.resolve([])
@@ -185,6 +209,12 @@ app.whenReady().then(() => {
   ipcMain.handle('preset:read', (_event, name: string) => readPreset(presetsDir(), name))
   ipcMain.handle('preset:list', () => listPresets(presetsDir()))
   ipcMain.handle('preset:delete', (_event, name: string) => deletePreset(presetsDir(), name))
+  ipcMain.handle('playlist:write', (_event, name: string, playlist: Playlist) =>
+    writePlaylist(playlistsDir(), name, playlist)
+  )
+  ipcMain.handle('playlist:read', (_event, name: string) => readPlaylist(playlistsDir(), name))
+  ipcMain.handle('playlist:list', () => listPlaylists(playlistsDir()))
+  ipcMain.handle('playlist:delete', (_event, name: string) => deletePlaylist(playlistsDir(), name))
 
   createWindow()
 

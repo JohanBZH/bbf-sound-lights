@@ -203,6 +203,48 @@ describe('appStore', () => {
     expect(useAppStore.getState().mixer.crossfader).toBe(0.1)
   })
 
+  it('starts both decks in sampler mode', () => {
+    const state = useAppStore.getState()
+
+    expect(state.deck1Mode).toBe('sampler')
+    expect(state.deck2Mode).toBe('sampler')
+  })
+
+  it('setDeckMode updates only the given deck', () => {
+    useAppStore.getState().setDeckMode(1, 'loop')
+
+    expect(useAppStore.getState().deck1Mode).toBe('loop')
+    expect(useAppStore.getState().deck2Mode).toBe('sampler')
+  })
+
+  it('setDeckMode on deck 2 does not affect deck 1', () => {
+    useAppStore.getState().setDeckMode(1, 'sampler')
+
+    useAppStore.getState().setDeckMode(2, 'hotcue')
+
+    expect(useAppStore.getState().deck2Mode).toBe('hotcue')
+    expect(useAppStore.getState().deck1Mode).toBe('sampler')
+  })
+
+  it('setDeckMode does not touch pad or mixer state', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+    useAppStore.getState().setChannelVolume(1, 0.3)
+
+    useAppStore.getState().setDeckMode(1, 'effect')
+
+    const state = useAppStore.getState()
+    expect(state.pads['deck1-sampler-1'].filePath).toBe('/music/kick.wav')
+    expect(state.mixer.channel1.volume).toBe(0.3)
+  })
+
+  it('each deck can independently be set to a different mode', () => {
+    useAppStore.getState().setDeckMode(1, 'hotcue')
+    useAppStore.getState().setDeckMode(2, 'effect')
+
+    expect(useAppStore.getState().deck1Mode).toBe('hotcue')
+    expect(useAppStore.getState().deck2Mode).toBe('effect')
+  })
+
   it('loadPreset replaces every pad and the full mixer, resetting pressed/playing to false', () => {
     useAppStore.setState((state) => ({
       pads: {
@@ -250,5 +292,272 @@ describe('appStore', () => {
         playing: false
       })
     }
+  })
+
+  it('starts both channel queues empty, no focus/playing index, not playing', () => {
+    const state = useAppStore.getState()
+
+    expect(state.queue1).toEqual({
+      tracks: [],
+      focusIndex: null,
+      playingIndex: null,
+      playing: false
+    })
+    expect(state.queue2).toEqual({
+      tracks: [],
+      focusIndex: null,
+      playingIndex: null,
+      playing: false
+    })
+  })
+
+  it('loadQueueTracks replaces a channel queue and resets focus/playing', () => {
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+
+    expect(useAppStore.getState().queue1).toEqual({
+      tracks: [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }],
+      focusIndex: null,
+      playingIndex: null,
+      playing: false
+    })
+  })
+
+  it('loadQueueTracks on channel 1 does not affect channel 2', () => {
+    useAppStore.getState().loadQueueTracks(2, [{ filePath: '/music/z.mp3' }])
+
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+
+    expect(useAppStore.getState().queue2.tracks).toEqual([{ filePath: '/music/z.mp3' }])
+  })
+
+  it('addQueueTrack appends to the end of a channel queue', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+
+    useAppStore.getState().addQueueTrack(1, '/music/b.mp3')
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/a.mp3' },
+      { filePath: '/music/b.mp3' }
+    ])
+  })
+
+  it('removeQueueTrack removes the track at the given index', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [
+        { filePath: '/music/a.mp3' },
+        { filePath: '/music/b.mp3' },
+        { filePath: '/music/c.mp3' }
+      ])
+
+    useAppStore.getState().removeQueueTrack(1, 1)
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/a.mp3' },
+      { filePath: '/music/c.mp3' }
+    ])
+  })
+
+  it('removeQueueTrack shifts focusIndex/playingIndex down when removing a track before them', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [
+        { filePath: '/music/a.mp3' },
+        { filePath: '/music/b.mp3' },
+        { filePath: '/music/c.mp3' }
+      ])
+    useAppStore.getState().setQueueFocus(1, 2)
+    useAppStore.setState((state) => ({ queue1: { ...state.queue1, playingIndex: 2 } }))
+
+    useAppStore.getState().removeQueueTrack(1, 0)
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+  })
+
+  it('removeQueueTrack clears playingIndex/playing when removing the playing track', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().removeQueueTrack(1, 0)
+
+    expect(useAppStore.getState().queue1.focusIndex).toBeNull()
+    expect(useAppStore.getState().queue1.playingIndex).toBeNull()
+    expect(useAppStore.getState().queue1.playing).toBe(false)
+  })
+
+  it('setQueueFocus sets which track has focus without touching playback', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().setQueueFocus(1, 0)
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('moveQueueFocus moves focus by the given delta, clamped to the track list bounds', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [
+        { filePath: '/music/a.mp3' },
+        { filePath: '/music/b.mp3' },
+        { filePath: '/music/c.mp3' }
+      ])
+    useAppStore.getState().setQueueFocus(1, 0)
+
+    useAppStore.getState().moveQueueFocus(1, 1)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+
+    useAppStore.getState().moveQueueFocus(1, 1)
+    useAppStore.getState().moveQueueFocus(1, 1)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(2)
+
+    useAppStore.getState().moveQueueFocus(1, -10)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(0)
+  })
+
+  it('moveQueueFocus does not move playback -- the playing track keeps playing while focus moves elsewhere', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().moveQueueFocus(1, 1)
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('togglePlayStop on a fresh focus starts that track playing', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+
+    useAppStore.getState().togglePlayStop(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('togglePlayStop on the already-playing focused track pauses it (position preserved by trackPlayer)', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().togglePlayStop(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(false)
+  })
+
+  it('togglePlayStop resumes a paused track when toggled again with the same focus', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().togglePlayStop(1)
+
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('togglePlayStop switches to a newly-focused different track, starting it fresh', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+    useAppStore.getState().moveQueueFocus(1, 1)
+
+    useAppStore.getState().togglePlayStop(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('togglePlayStop does nothing when nothing is focused', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+
+    useAppStore.getState().togglePlayStop(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBeNull()
+    expect(useAppStore.getState().queue1.playing).toBe(false)
+  })
+
+  it('togglePlayStop for one channel does not affect the other', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+
+    useAppStore.getState().togglePlayStop(1)
+
+    expect(useAppStore.getState().queue2.playing).toBe(false)
+  })
+
+  it('queueTrackEnded advances playingIndex (and focus, since it was following) and keeps playing when a next track exists', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().queueTrackEnded(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('queueTrackEnded does not move focus if focus had already diverged from playback', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [
+        { filePath: '/music/a.mp3' },
+        { filePath: '/music/b.mp3' },
+        { filePath: '/music/c.mp3' }
+      ])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+    useAppStore.getState().moveQueueFocus(1, 2)
+
+    useAppStore.getState().queueTrackEnded(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(2)
+  })
+
+  it('queueTrackEnded stops playback at the end of the queue instead of wrapping', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().queueTrackEnded(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(false)
+  })
+
+  it('setTrackDuration records a duration keyed by file path, without affecting other paths', () => {
+    useAppStore.getState().setTrackDuration('/music/a.mp3', 123.4)
+
+    expect(useAppStore.getState().trackDurations['/music/a.mp3']).toBe(123.4)
+    expect(useAppStore.getState().trackDurations['/music/b.mp3']).toBeUndefined()
+  })
+
+  it('setTrackPosition records a playback position keyed by file path, without affecting other paths', () => {
+    useAppStore.getState().setTrackPosition('/music/a.mp3', 12.3)
+
+    expect(useAppStore.getState().trackPositions['/music/a.mp3']).toBe(12.3)
+    expect(useAppStore.getState().trackPositions['/music/b.mp3']).toBeUndefined()
   })
 })

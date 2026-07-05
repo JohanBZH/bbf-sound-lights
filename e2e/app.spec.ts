@@ -1,6 +1,6 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Page } from 'playwright'
-import { ALL_PAD_IDS } from '../src/shared/types/padId'
+import { padIdsForDeckMode } from '../src/shared/types/deckMode'
 
 let app: ElectronApplication
 let page: Page
@@ -75,13 +75,15 @@ test('contextBridge app:getVersion round trip resolves to a non-empty string', a
   expect(version.length).toBeGreaterThan(0)
 })
 
-test('shows a well-formed MIDI status (Not Connected, or Connected with a device name)', async () => {
-  // Whether this shows "Not Connected" or "Connected: <device>" legitimately depends on
+test('shows a well-formed connection status ("Deck on" or "Failed to connect deck")', async () => {
+  // Whether this shows "Deck on" or "Failed to connect deck" legitimately depends on
   // whether a real Hercules DJControl Instinct happens to be plugged into the machine
   // running this test -- CI never has one attached, but a developer's local machine might.
   // Confirmed 2026-07-03: real hardware connects and is correctly named end-to-end, including
   // through this exact Playwright-launched production build.
-  await expect(page.getByTestId('midi-status')).toHaveText(/^(Not Connected|Connected: .+)$/)
+  await expect(page.getByTestId('connection-status')).toContainText(
+    /^(Deck on|Failed to connect deck)$/
+  )
 })
 
 test('no page errors after MIDI wiring settles (with or without real hardware attached)', async () => {
@@ -93,14 +95,47 @@ test('no page errors after MIDI wiring settles (with or without real hardware at
   expect(pageErrors).toEqual([])
 })
 
-test('renders one pad cell per ALL_PAD_IDS entry in the PadGrid', async () => {
+test('renders only the active-mode 4 pads per deck (8 total) by default, not all 32', async () => {
   const padCount = await page.locator('[data-testid^="pad-"]').count()
-  expect(padCount).toBe(ALL_PAD_IDS.length)
+  const defaultVisibleCount =
+    padIdsForDeckMode(1, 'sampler').length + padIdsForDeckMode(2, 'sampler').length
+  expect(padCount).toBe(defaultVisibleCount)
+})
+
+test('clicking a deck mode tab switches which 4 pads are shown for that deck', async () => {
+  await page.locator('[data-testid="deck-1-mode-tab-loop"]').click()
+
+  const loopPadIds = padIdsForDeckMode(1, 'loop')
+  await expect(page.locator(`[data-testid="pad-${loopPadIds[0]}"]`)).toBeVisible()
+
+  // Switch back to sampler so later tests (which assume the default mode) aren't affected.
+  await page.locator('[data-testid="deck-1-mode-tab-sampler"]').click()
 })
 
 test('SampleLibrary loads the real (empty, on a fresh profile) imported-files list without page errors', async () => {
   // Exercises the real main-process JSON-file round trip (library:getImportedFiles), not a mock.
   await expect(page.locator('.sample-library')).toBeVisible()
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
+test('PlaylistLibrary and both PlaylistPanel queues render without page errors', async () => {
+  // Exercises the real main-process JSON-file round trip (library:listPlaylists), not a mock.
+  await expect(page.locator('.playlist-library')).toBeVisible()
+  await expect(page.locator('[data-testid="queue-drop-zone"]')).toHaveCount(2)
+
+  const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
+  expect(pageErrors).toEqual([])
+})
+
+test('each PlaylistPanel shows a single centered Play button and a disabled seek bar when nothing is queued', async () => {
+  const playButtons = page.getByRole('button', { name: /^play$/i })
+  await expect(playButtons).toHaveCount(2)
+
+  const seekBars = page.getByRole('slider', { name: /seek/i })
+  await expect(seekBars).toHaveCount(2)
+  await expect(seekBars.first()).toBeDisabled()
 
   const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
   expect(pageErrors).toEqual([])

@@ -4,8 +4,7 @@
   justify-content: center;
   gap: 24px;
   padding: 16px;
-  width: 80%;
-  margin: 0 auto;
+  width: 100%;
 }
 
 .deck-panel {
@@ -27,12 +26,6 @@
   margin-bottom: 4px;
 }
 
-.pad-group-quadrant {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-}
-
 .pad-group h3 {
   font-size: 12px;
   font-weight: 600;
@@ -49,6 +42,7 @@
 }
 
 .pad {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -59,6 +53,16 @@
   background-color: var(--color-background-mute);
   min-width: 80px;
   cursor: pointer;
+}
+
+.hidden-indicator-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  animation: pad-led-blink 1s steps(1) infinite;
 }
 
 .pad[data-selected='true'] {

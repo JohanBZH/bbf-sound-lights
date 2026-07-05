@@ -130,6 +130,60 @@ describe('PresetManager list + load flow', () => {
   })
 })
 
+describe('PresetManager per-row edit/delete icons', () => {
+  it('clicking the delete icon on a row deletes that preset without requiring selection first', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    listPresets.mockResolvedValueOnce(['saved-a', 'saved-b']).mockResolvedValueOnce(['saved-b'])
+    const user = userEvent.setup()
+    render(<PresetManager />)
+    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
+
+    await user.click(screen.getByTestId('preset-row-saved-a-delete'))
+
+    expect(deletePreset).toHaveBeenCalledWith('saved-a')
+    await waitFor(() => expect(screen.queryByTestId('preset-row-saved-a')).not.toBeInTheDocument())
+  })
+
+  it('clicking the edit icon on a row shows an editable input prefilled with its name', async () => {
+    const user = userEvent.setup()
+    render(<PresetManager />)
+    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
+
+    await user.click(screen.getByTestId('preset-row-saved-a-edit'))
+
+    expect(screen.getByDisplayValue('saved-a')).toBeInTheDocument()
+  })
+
+  it('committing a rename writes under the new name and deletes the old one', async () => {
+    readPreset.mockResolvedValue(fakePreset)
+    const user = userEvent.setup()
+    render(<PresetManager />)
+    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
+
+    await user.click(screen.getByTestId('preset-row-saved-a-edit'))
+    const input = screen.getByDisplayValue('saved-a')
+    await user.clear(input)
+    await user.type(input, 'renamed{Enter}')
+
+    await waitFor(() => expect(readPreset).toHaveBeenCalledWith('saved-a'))
+    expect(writePreset).toHaveBeenCalledWith('renamed', fakePreset)
+    expect(deletePreset).toHaveBeenCalledWith('saved-a')
+  })
+
+  it('pressing Escape while editing cancels the rename', async () => {
+    const user = userEvent.setup()
+    render(<PresetManager />)
+    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
+
+    await user.click(screen.getByTestId('preset-row-saved-a-edit'))
+    const input = screen.getByDisplayValue('saved-a')
+    await user.type(input, '-extra{Escape}')
+
+    expect(writePreset).not.toHaveBeenCalled()
+    expect(screen.getByTestId('preset-row-saved-a')).toHaveTextContent('saved-a')
+  })
+})
+
 describe('PresetManager delete flow', () => {
   it('does not call deletePreset without confirmation', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false)

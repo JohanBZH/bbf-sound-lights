@@ -4,6 +4,7 @@
   --color-primary: #fb5607;
   --color-secondary: #3a86ff;
   --color-tertiary: #8338ec;
+  --color-quaternary: #ffbe0b;
 
   --color-background: #1b1b1f;
   --color-background-soft: #222222;
@@ -19,12 +20,8 @@ body {
 }
 
 body {
-  min-height: 100vh;
-  display: flex;
-  align-items: safe center;
-  justify-content: center;
-  overflow-y: auto;
-  overflow-x: hidden;
+  height: 100%;
+  overflow: hidden;
   background-color: var(--color-background);
   color: var(--color-text);
   user-select: none;
@@ -47,12 +44,8 @@ body {
 }
 
 #root {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  height: 100%;
   width: 100%;
-  padding: 24px;
-  gap: 16px;
 }
 
 code {

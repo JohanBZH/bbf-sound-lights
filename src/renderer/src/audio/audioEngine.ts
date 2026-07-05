@@ -131,6 +131,15 @@ function startTrackedNode(padId: PadId, pad: PadState): void {
   createAndStartNode(padId, pad, pad.playbackMode === 'loop')
 }
 
+/**
+ * Lets other audio-producing modules (e.g. the playlist track player) tap into the same
+ * per-channel volume/EQ/crossfader/limiter chain pads already use, without exposing the
+ * whole channelChains map.
+ */
+export function getChannelVolumeInput(channel: 1 | 2): GainNode | null {
+  return channelChains ? channelChains[channel].volume : null
+}
+
 export function initAudioEngine(): void {
   if (initialized) return
   initialized = true

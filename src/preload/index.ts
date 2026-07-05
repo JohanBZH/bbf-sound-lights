@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppApi } from '../shared/types/ipc'
 
@@ -11,10 +11,21 @@ const api: AppApi = {
   showOpenAudioFileDialog: () => ipcRenderer.invoke('dialog:showOpenAudioFileDialog'),
   getImportedFiles: () => ipcRenderer.invoke('library:getImportedFiles'),
   addImportedFiles: (filePaths) => ipcRenderer.invoke('library:addImportedFiles', filePaths),
+  removeImportedFiles: (filePaths) => ipcRenderer.invoke('library:removeImportedFiles', filePaths),
+  clearImportedFiles: () => ipcRenderer.invoke('library:clearImportedFiles'),
   writePreset: (name, preset) => ipcRenderer.invoke('preset:write', name, preset),
   readPreset: (name) => ipcRenderer.invoke('preset:read', name),
   listPresets: () => ipcRenderer.invoke('preset:list'),
-  deletePreset: (name) => ipcRenderer.invoke('preset:delete', name)
+  deletePreset: (name) => ipcRenderer.invoke('preset:delete', name),
+  writePlaylist: (name, playlist) => ipcRenderer.invoke('playlist:write', name, playlist),
+  readPlaylist: (name) => ipcRenderer.invoke('playlist:read', name),
+  listPlaylists: () => ipcRenderer.invoke('playlist:list'),
+  deletePlaylist: (name) => ipcRenderer.invoke('playlist:delete', name),
+  // Synchronous, renderer/preload-side call (not an IPC round trip) -- webUtils.getPathForFile
+  // is the modern replacement for the deprecated File.path property, needed to resolve a
+  // real filesystem path from a File object dropped in from the OS in a contextIsolated
+  // renderer.
+  getPathForFile: (file) => webUtils.getPathForFile(file)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

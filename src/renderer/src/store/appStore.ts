@@ -3,6 +3,7 @@ import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
 import type { Channel, EqBand } from '../../../shared/types/midiEvents'
 import type { PlaybackMode } from '../../../shared/types/playbackMode'
 import type { PresetPadEntry } from '../../../shared/types/preset'
+import type { DeckMode } from '../../../shared/types/deckMode'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -31,6 +32,28 @@ export interface MixerState {
   channel1: ChannelMixerState
   channel2: ChannelMixerState
   crossfader: number
+}
+
+export interface PlaylistQueueTrack {
+  filePath: string
+}
+
+export interface PlaylistQueueState {
+  tracks: PlaylistQueueTrack[]
+  // "focus" is which track fast-forward/rewind and row-clicks move -- independent of which
+  // track is actually loaded/playing in the audio element. A press of the single Play/Stop
+  // control always acts on the FOCUSED track; the PLAYING track keeps playing regardless of
+  // where focus wanders in the meantime (confirmed via user-provided walkthrough scenarios).
+  focusIndex: number | null
+  playingIndex: number | null
+  playing: boolean
+}
+
+const initialQueue: PlaylistQueueState = {
+  tracks: [],
+  focusIndex: null,
+  playingIndex: null,
+  playing: false
 }
 
 const initialPads: Record<PadId, PadState> = Object.fromEntries(
@@ -68,6 +91,31 @@ export interface AppState {
   padPlaybackEnded: (padId: PadId) => void
   loadPreset: (pads: Record<PadId, PresetPadEntry>, mixer: MixerState) => void
 
+  deck1Mode: DeckMode
+  deck2Mode: DeckMode
+  setDeckMode: (deck: 1 | 2, mode: DeckMode) => void
+
+  queue1: PlaylistQueueState
+  queue2: PlaylistQueueState
+  loadQueueTracks: (channel: Channel, tracks: PlaylistQueueTrack[]) => void
+  addQueueTrack: (channel: Channel, filePath: string) => void
+  removeQueueTrack: (channel: Channel, index: number) => void
+  setQueueFocus: (channel: Channel, index: number | null) => void
+  moveQueueFocus: (channel: Channel, delta: number) => void
+  togglePlayStop: (channel: Channel) => void
+  queueTrackEnded: (channel: Channel) => void
+
+  trackDurations: Record<string, number>
+  trackPositions: Record<string, number>
+  setTrackPosition: (filePath: string, seconds: number) => void
+  setTrackDuration: (filePath: string, seconds: number) => void
+
+  // Bumped whenever a playlist is saved/renamed/deleted, so PlaylistLibrary (which lists
+  // saved playlists) knows to re-fetch even though the write happens in a sibling
+  // component (PlaylistPanel's Save dialog) it has no other reference to.
+  playlistLibraryVersion: number
+  refreshPlaylistLibrary: () => void
+
   mixer: MixerState
   setChannelVolume: (channel: Channel, value: number) => void
   setEq: (channel: Channel, band: EqBand, value: number) => void
@@ -76,6 +124,8 @@ export interface AppState {
 
 const channelKey = (channel: Channel): 'channel1' | 'channel2' =>
   channel === 1 ? 'channel1' : 'channel2'
+
+const queueKey = (channel: Channel): 'queue1' | 'queue2' => (channel === 1 ? 'queue1' : 'queue2')
 
 const eqBandKey = (band: EqBand): 'eqHigh' | 'eqMid' | 'eqLow' =>
   band === 'high' ? 'eqHigh' : band === 'mid' ? 'eqMid' : 'eqLow'
@@ -131,6 +181,95 @@ export const useAppStore = create<AppState>()((set) => ({
       ) as Record<PadId, PadState>,
       mixer
     })),
+
+  deck1Mode: 'sampler',
+  deck2Mode: 'sampler',
+  setDeckMode: (deck, mode) => set(() => (deck === 1 ? { deck1Mode: mode } : { deck2Mode: mode })),
+
+  queue1: { ...initialQueue },
+  queue2: { ...initialQueue },
+  loadQueueTracks: (channel, tracks) =>
+    set(() => ({
+      [queueKey(channel)]: { tracks, focusIndex: null, playingIndex: null, playing: false }
+    })),
+  addQueueTrack: (channel, filePath) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      return { [queueKey(channel)]: { ...queue, tracks: [...queue.tracks, { filePath }] } }
+    }),
+  removeQueueTrack: (channel, index) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      const tracks = queue.tracks.filter((_, i) => i !== index)
+
+      const adjust = (i: number | null): number | null => {
+        if (i === index) return null
+        if (i !== null && index < i) return i - 1
+        return i
+      }
+      const focusIndex = adjust(queue.focusIndex)
+      const playingIndex = adjust(queue.playingIndex)
+      const playing = playingIndex === null ? false : queue.playing
+
+      return { [queueKey(channel)]: { tracks, focusIndex, playingIndex, playing } }
+    }),
+  setQueueFocus: (channel, index) =>
+    set((state) => ({
+      [queueKey(channel)]: { ...state[queueKey(channel)], focusIndex: index }
+    })),
+  moveQueueFocus: (channel, delta) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (queue.tracks.length === 0) return {}
+      const base = queue.focusIndex ?? 0
+      const clamped = Math.min(Math.max(base + delta, 0), queue.tracks.length - 1)
+      return { [queueKey(channel)]: { ...queue, focusIndex: clamped } }
+    }),
+  // The single Play/Stop control (software or, later, hardware) always acts on whichever
+  // track currently has FOCUS: toggling play/pause if that's already the playing track
+  // (position preserved by trackPlayer's native HTMLAudioElement pause, not reset), or
+  // switching playback to the focused track (starting fresh) if a different track was
+  // playing or nothing was.
+  togglePlayStop: (channel) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (queue.focusIndex === null) return {}
+
+      if (queue.playingIndex === queue.focusIndex) {
+        return { [queueKey(channel)]: { ...queue, playing: !queue.playing } }
+      }
+      return { [queueKey(channel)]: { ...queue, playingIndex: queue.focusIndex, playing: true } }
+    }),
+  queueTrackEnded: (channel) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      const nextIndex = queue.playingIndex !== null ? queue.playingIndex + 1 : null
+      const hasNext = nextIndex !== null && nextIndex < queue.tracks.length
+      const playingIndex = hasNext ? nextIndex : queue.playingIndex
+      // Focus follows playback automatically only if it was already tracking it (the
+      // common "just let the playlist play through" case) -- if focus had already been
+      // moved elsewhere (fast-forward/rewind), it stays put per the user-confirmed model.
+      const focusIndex = queue.focusIndex === queue.playingIndex ? playingIndex : queue.focusIndex
+      return {
+        [queueKey(channel)]: {
+          ...queue,
+          playingIndex,
+          focusIndex,
+          playing: hasNext
+        }
+      }
+    }),
+
+  trackDurations: {},
+  setTrackDuration: (filePath, seconds) =>
+    set((state) => ({ trackDurations: { ...state.trackDurations, [filePath]: seconds } })),
+  trackPositions: {},
+  setTrackPosition: (filePath, seconds) =>
+    set((state) => ({ trackPositions: { ...state.trackPositions, [filePath]: seconds } })),
+
+  playlistLibraryVersion: 0,
+  refreshPlaylistLibrary: () =>
+    set((state) => ({ playlistLibraryVersion: state.playlistLibraryVersion + 1 })),
 
   mixer: {
     channel1: { ...initialChannelMixer },

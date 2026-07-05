@@ -1,7 +1,16 @@
 import { useState } from 'react'
-import { ALL_PAD_IDS, type PadId } from '../../../shared/types/padId'
+import type { PadId } from '../../../shared/types/padId'
+import {
+  DECK_MODES,
+  DECK_MODE_COLOR,
+  DECK_MODE_LABEL,
+  padIdsForDeckMode,
+  type DeckMode
+} from '../../../shared/types/deckMode'
 import { useAppStore } from '../store/appStore'
 import { assignSampleToPad } from './assignSampleToPad'
+import DeckModeTabs from './DeckModeTabs'
+import { cn } from '../lib/utils'
 import './PadGrid.css'
 
 // AD-10: the LED has exactly 3 conditions (off/on/blinking). No playback data exists yet
@@ -16,13 +25,20 @@ function formatPadLabel(padId: PadId): string {
   return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')
 }
 
+// The "still playing in a hidden tab" reminder for one grid position: purely additive/decorative,
+// colored per the hidden mode it belongs to. Never affects the pad tile's own state rendering.
+export interface HiddenIndicator {
+  mode: DeckMode
+}
+
 interface PadProps {
   padId: PadId
   selected: boolean
   onPadClick: (padId: PadId) => void
+  hiddenIndicator?: HiddenIndicator | null
 }
 
-function Pad({ padId, selected, onPadClick }: PadProps): React.JSX.Element {
+function Pad({ padId, selected, onPadClick, hiddenIndicator }: PadProps): React.JSX.Element {
   const sampleName = useAppStore((state) => state.pads[padId].sampleName)
   const renamePad = useAppStore((state) => state.renamePad)
   const [isEditing, setIsEditing] = useState(false)
@@ -34,6 +50,17 @@ function Pad({ padId, selected, onPadClick }: PadProps): React.JSX.Element {
 
   const handleDrop = (event: React.DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
+    // A pad holds exactly one sample, so if multiple files are dropped at once (unlike a
+    // playlist queue, which accepts a whole batch), only the first is used.
+    const droppedFile = event.dataTransfer.files?.[0]
+    if (droppedFile) {
+      const filePath = window.api.getPathForFile(droppedFile)
+      if (filePath) {
+        void assignSampleToPad(padId, filePath)
+      }
+      return
+    }
+
     const filePath = event.dataTransfer.getData('text/plain')
     if (filePath) {
       void assignSampleToPad(padId, filePath)
@@ -69,6 +96,12 @@ function Pad({ padId, selected, onPadClick }: PadProps): React.JSX.Element {
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
+      {hiddenIndicator ? (
+        <span
+          className={cn('hidden-indicator-dot', DECK_MODE_COLOR[hiddenIndicator.mode])}
+          data-testid={`hidden-indicator-${padId}`}
+        />
+      ) : null}
       <span className="pad-led" data-testid={`led-${padId}`} data-led-state={CURRENT_LED_STATE} />
       <span className="pad-label">{formatPadLabel(padId)}</span>
       {isEditing ? (
@@ -101,30 +134,33 @@ interface PadGroupProps {
   padIds: PadId[]
   selectedPadId: PadId | null
   onPadClick: (padId: PadId) => void
+  hiddenIndicators: (HiddenIndicator | null)[]
 }
 
-function PadGroup({ title, padIds, selectedPadId, onPadClick }: PadGroupProps): React.JSX.Element {
+function PadGroup({
+  title,
+  padIds,
+  selectedPadId,
+  onPadClick,
+  hiddenIndicators
+}: PadGroupProps): React.JSX.Element {
   return (
     <div className="pad-group">
       <h3>{title}</h3>
       <div className="pad-group-grid">
-        {padIds.map((padId) => (
+        {padIds.map((padId, index) => (
           <Pad
             key={padId}
             padId={padId}
             selected={padId === selectedPadId}
             onPadClick={onPadClick}
+            hiddenIndicator={hiddenIndicators[index] ?? null}
           />
         ))}
       </div>
     </div>
   )
 }
-
-const isSamplerPad = (id: PadId): boolean => id.includes('-sampler-')
-const isLoopPad = (id: PadId): boolean => id.includes('-loop-') || id.includes('-reloop-')
-const isHotcuePad = (id: PadId): boolean => id.includes('-hotcue-')
-const isEffectPad = (id: PadId): boolean => id.includes('-effect-')
 
 interface DeckPanelProps {
   deckNumber: 1 | 2
@@ -133,19 +169,32 @@ interface DeckPanelProps {
 }
 
 function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): React.JSX.Element {
-  const prefix = `deck${deckNumber}-`
-  const deckPads = ALL_PAD_IDS.filter((id) => id.startsWith(prefix))
-  const groupProps = { selectedPadId, onPadClick }
+  const activeMode = useAppStore((state) => (deckNumber === 1 ? state.deck1Mode : state.deck2Mode))
+  const pads = useAppStore((state) => state.pads)
+
+  const activePadIds = padIdsForDeckMode(deckNumber, activeMode)
+  const hiddenIndicators: (HiddenIndicator | null)[] = activePadIds.map((_, index) => {
+    for (const mode of DECK_MODES) {
+      if (mode === activeMode) continue
+      const hiddenPadId = padIdsForDeckMode(deckNumber, mode)[index]
+      if (hiddenPadId && pads[hiddenPadId].playing) {
+        return { mode }
+      }
+    }
+    return null
+  })
 
   return (
     <section className={`deck-panel deck-panel-${deckNumber}`}>
       <h2>Deck {deckNumber}</h2>
-      <div className="pad-group-quadrant">
-        <PadGroup title="Sampler" padIds={deckPads.filter(isSamplerPad)} {...groupProps} />
-        <PadGroup title="Loop" padIds={deckPads.filter(isLoopPad)} {...groupProps} />
-        <PadGroup title="Hotcue" padIds={deckPads.filter(isHotcuePad)} {...groupProps} />
-        <PadGroup title="Effect" padIds={deckPads.filter(isEffectPad)} {...groupProps} />
-      </div>
+      <DeckModeTabs deckNumber={deckNumber} />
+      <PadGroup
+        title={DECK_MODE_LABEL[activeMode]}
+        padIds={activePadIds}
+        selectedPadId={selectedPadId}
+        onPadClick={onPadClick}
+        hiddenIndicators={hiddenIndicators}
+      />
     </section>
   )
 }
