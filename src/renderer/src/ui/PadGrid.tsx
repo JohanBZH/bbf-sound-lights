@@ -4,7 +4,6 @@ import {
   DECK_MODES,
   DECK_MODE_BORDER_COLOR,
   DECK_MODE_COLOR,
-  DECK_MODE_CSS_VARIABLE,
   DECK_MODE_LABEL,
   DECK_MODE_TEXT_COLOR,
   padIdsForDeckMode,
@@ -15,6 +14,7 @@ import { assignSampleToPad } from './assignSampleToPad'
 import DeckModeTabs from './DeckModeTabs'
 import PadConfigPanel from './PadConfigPanel'
 import { cn } from '../lib/utils'
+import panelBg from '../assets/panel-bg.jpg'
 import './PadGrid.css'
 
 // AD-10: the LED has exactly 3 conditions (off/on/blinking). No playback data exists yet
@@ -256,38 +256,40 @@ function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): R
   const showConfig = selectedPadId !== null && selectedPadId.startsWith(`deck${deckNumber}-`)
 
   return (
-    <section
-      className={cn('deck-panel', `deck-panel-${deckNumber}`, borderColorClass)}
-      style={{
-        // A very light tint of the active mode's color mixed into the panel's normal dark
-        // background -- not a Tailwind utility, since Tailwind has no "mix these two theme
-        // colors" utility; this keeps the panel's usual card backdrop while still making the
-        // active mode unmistakable at a glance.
-        backgroundColor: `color-mix(in oklab, var(${DECK_MODE_CSS_VARIABLE[activeMode]}) 12%, var(--color-background-soft))`
-      }}
-    >
-      <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber === 1 ? 'A' : 'B'}</h2>
-      <DeckModeTabs deckNumber={deckNumber} />
-      <div className="flex gap-2">
-        {deckNumber === 1 && showConfig && (
-          <div className="w-44 shrink-0">
-            <PadConfigPanel padId={selectedPadId} />
-          </div>
-        )}
-        <DeckPadsGrid
-          deckNumber={deckNumber}
-          title={DECK_MODE_LABEL[activeMode]}
-          activePadIds={activePadIds}
-          selectedPadId={selectedPadId}
-          onPadClick={onPadClick}
-          hiddenIndicators={hiddenIndicators}
-          borderColorClass={borderColorClass}
-        />
-        {deckNumber === 2 && showConfig && (
-          <div className="w-44 shrink-0">
-            <PadConfigPanel padId={selectedPadId} />
-          </div>
-        )}
+    <section className={cn('deck-panel', `deck-panel-${deckNumber}`, borderColorClass)}>
+      {/* Decorative only -- very low opacity so it never competes with pad-label readability,
+          sits behind all real content via z-10 on the wrapper below. The active mode is already
+          conveyed by the border/text colors above, so the panel background itself stays a
+          plain, fixed color (see .deck-panel in PadGrid.css) rather than tinted per mode. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
+        style={{ backgroundImage: `url(${panelBg})` }}
+      />
+      <div className="relative z-10 flex flex-col gap-3 p-3">
+        <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber === 1 ? 'A' : 'B'}</h2>
+        <DeckModeTabs deckNumber={deckNumber} />
+        <div className="flex gap-2">
+          {deckNumber === 1 && showConfig && (
+            <div className="w-44 shrink-0">
+              <PadConfigPanel padId={selectedPadId} />
+            </div>
+          )}
+          <DeckPadsGrid
+            deckNumber={deckNumber}
+            title={DECK_MODE_LABEL[activeMode]}
+            activePadIds={activePadIds}
+            selectedPadId={selectedPadId}
+            onPadClick={onPadClick}
+            hiddenIndicators={hiddenIndicators}
+            borderColorClass={borderColorClass}
+          />
+          {deckNumber === 2 && showConfig && (
+            <div className="w-44 shrink-0">
+              <PadConfigPanel padId={selectedPadId} />
+            </div>
+          )}
+        </div>
       </div>
     </section>
   )

@@ -10,16 +10,18 @@
 }
 
 .deck-panel {
-  display: flex;
+  position: relative;
   flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  overflow: hidden;
   border-radius: 8px;
-  /* Border color and background are intentionally left unset here -- they're applied per-deck
-     via, respectively, a Tailwind border-{color} utility class and an inline color-mix()
-     style, both matching the deck's active mode tab (see DeckPanel in PadGrid.tsx), not a
-     fixed color. */
+  background-color: var(--color-background-soft);
+  /* Border color is intentionally left unset here -- applied per-deck via a Tailwind
+     border-{color} utility class matching the deck's active mode tab (see DeckPanel in
+     PadGrid.tsx). The active mode is conveyed by that border plus the deck title's text
+     color, not by tinting this panel's background. The flex/gap/padding layout previously
+     here moved onto the inner content wrapper, since this element now also hosts an
+     absolutely-positioned decorative background layer that needs to bleed full-bleed under
+     the rounded corners. */
   border-width: 1px;
   border-style: solid;
 }
@@ -62,7 +64,9 @@
      PadGrid.tsx), not a fixed color. */
   border-width: 1px;
   border-style: solid;
-  background-color: var(--color-background-mute);
+  /* 50% opacity so the deck panel's texture/tint layer underneath shows through -- border and
+     text stay on their own elements/colors, fully opaque, unaffected by this. */
+  background-color: color-mix(in srgb, var(--color-background-mute) 50%, transparent);
   min-width: 80px;
   cursor: pointer;
 }

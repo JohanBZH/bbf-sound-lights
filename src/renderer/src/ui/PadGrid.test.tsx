@@ -420,18 +420,6 @@ describe('PadGrid', () => {
 
       expect(screen.getByText('Deck A')).toHaveClass('text-tertiary')
     })
-
-    it('the panel background is tinted with a color-mix of the active mode color', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      const panel = document.querySelector('.deck-panel-1') as HTMLElement
-      expect(panel.style.backgroundColor).toContain('--color-primary')
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
-
-      expect(panel.style.backgroundColor).toContain('--color-secondary')
-    })
   })
 
   describe('hidden-tab "still playing" indicator', () => {

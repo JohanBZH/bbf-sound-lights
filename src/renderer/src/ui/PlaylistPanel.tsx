@@ -8,7 +8,7 @@ import { trackName } from '../lib/trackName'
 import SaveNameDialog from './SaveNameDialog'
 import type { Channel } from '../../../shared/types/midiEvents'
 import type { Playlist } from '../../../shared/types/playlist'
-import playlistBg from '../assets/playlist-bg.jpg'
+import panelBg from '../assets/panel-bg.jpg'
 
 interface PlaylistPanelProps {
   channel: Channel
@@ -100,7 +100,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
-        style={{ backgroundImage: `url(${playlistBg})` }}
+        style={{ backgroundImage: `url(${panelBg})` }}
       />
       <div className="relative z-10 flex h-full w-full flex-col gap-2 p-3">
         <div className="flex items-center justify-between">
