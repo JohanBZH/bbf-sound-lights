@@ -8,6 +8,7 @@ import { trackName } from '../lib/trackName'
 import SaveNameDialog from './SaveNameDialog'
 import type { Channel } from '../../../shared/types/midiEvents'
 import type { Playlist } from '../../../shared/types/playlist'
+import playlistBg from '../assets/playlist-bg.jpg'
 
 interface PlaylistPanelProps {
   channel: Channel
@@ -89,119 +90,128 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
 
   return (
     <div
-      className="playlist-panel flex h-full w-full flex-col gap-2 rounded-lg border border-white/10 bg-background-soft p-3 text-text"
+      className="playlist-panel relative h-full w-full overflow-hidden rounded-lg border border-white/10 bg-background-soft text-text"
       data-testid="queue-drop-zone"
       onDragOver={(event) => event.preventDefault()}
       onDrop={handleDrop}
     >
-      <div className="flex items-center justify-between">
-        <span className={cn('text-sm font-semibold', accentTextClass)}>
-          Playlist {channel === 1 ? 'A' : 'B'}
-        </span>
-        <div className="flex items-center gap-2">
+      {/* Decorative only -- very low opacity so it never competes with the track list's
+          readability, sits behind all real content via z-10 on the wrapper below. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
+        style={{ backgroundImage: `url(${playlistBg})` }}
+      />
+      <div className="relative z-10 flex h-full w-full flex-col gap-2 p-3">
+        <div className="flex items-center justify-between">
+          <span className={cn('text-sm font-semibold', accentTextClass)}>
+            Playlist {channel === 1 ? 'A' : 'B'}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className={accentOutlineClass}
+              aria-label={
+                sortDirection === 'asc' ? 'Sort by name ascending' : 'Sort by name descending'
+              }
+              onClick={handleSort}
+            >
+              {sortDirection === 'asc' ? <ArrowDown /> : <ArrowUp />}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className={accentButtonClass}
+              onClick={() => setDialogOpen(true)}
+            >
+              <Save />
+              Save
+            </Button>
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-auto">
+          <table className="w-full text-left text-sm">
+            <tbody>
+              {queue.tracks.map((track, index) => {
+                const isFocused = queue.focusIndex === index
+                const isPlaying = queue.playingIndex === index
+                return (
+                  <tr
+                    key={`${track.filePath}-${index}`}
+                    data-testid={`queue-track-row-${index}`}
+                    data-focused={isFocused}
+                    data-playing={isPlaying}
+                    tabIndex={0}
+                    onClick={() => setQueueFocus(channel, index)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Delete' || event.key === 'Backspace') {
+                        removeQueueTrack(channel, index)
+                      }
+                    }}
+                    className={cn(
+                      'cursor-pointer rounded-md hover:bg-white/10',
+                      isFocused && 'ring-1 ring-primary/50',
+                      isPlaying && 'bg-secondary/20 text-secondary'
+                    )}
+                  >
+                    <td className="px-2 py-1.5">{trackName(track.filePath)}</td>
+                    <td className="px-2 py-1.5 text-text-muted">
+                      {formatDuration(trackDurations[track.filePath])}
+                    </td>
+                    <td className="w-4 px-2 py-1.5 text-text-muted">
+                      <button
+                        type="button"
+                        aria-label={`Remove ${trackName(track.filePath)}`}
+                        data-testid={`queue-track-row-${index}-remove`}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          removeQueueTrack(channel, index)
+                        }}
+                        className="hover:text-text"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <input
+          type="range"
+          aria-label="Seek"
+          min={0}
+          max={duration ?? 0}
+          step={0.1}
+          value={position}
+          disabled={!playingTrack}
+          onChange={(event) => seek(channel, Number(event.target.value))}
+          className="w-full accent-secondary"
+        />
+        <div className="flex justify-center">
           <Button
             type="button"
-            variant="outline"
             size="icon"
-            className={accentOutlineClass}
-            aria-label={
-              sortDirection === 'asc' ? 'Sort by name ascending' : 'Sort by name descending'
-            }
-            onClick={handleSort}
-          >
-            {sortDirection === 'asc' ? <ArrowDown /> : <ArrowUp />}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
             className={accentButtonClass}
-            onClick={() => setDialogOpen(true)}
+            aria-label={queue.playing ? 'Stop' : 'Play'}
+            disabled={queue.focusIndex === null}
+            onClick={() => togglePlayStop(channel)}
           >
-            <Save />
-            Save
+            {queue.playing ? <Pause /> : <Play />}
           </Button>
         </div>
-      </div>
 
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full text-left text-sm">
-          <tbody>
-            {queue.tracks.map((track, index) => {
-              const isFocused = queue.focusIndex === index
-              const isPlaying = queue.playingIndex === index
-              return (
-                <tr
-                  key={`${track.filePath}-${index}`}
-                  data-testid={`queue-track-row-${index}`}
-                  data-focused={isFocused}
-                  data-playing={isPlaying}
-                  tabIndex={0}
-                  onClick={() => setQueueFocus(channel, index)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Delete' || event.key === 'Backspace') {
-                      removeQueueTrack(channel, index)
-                    }
-                  }}
-                  className={cn(
-                    'cursor-pointer rounded-md hover:bg-white/10',
-                    isFocused && 'ring-1 ring-primary/50',
-                    isPlaying && 'bg-secondary/20 text-secondary'
-                  )}
-                >
-                  <td className="px-2 py-1.5">{trackName(track.filePath)}</td>
-                  <td className="px-2 py-1.5 text-text-muted">
-                    {formatDuration(trackDurations[track.filePath])}
-                  </td>
-                  <td className="w-4 px-2 py-1.5 text-text-muted">
-                    <button
-                      type="button"
-                      aria-label={`Remove ${trackName(track.filePath)}`}
-                      data-testid={`queue-track-row-${index}-remove`}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        removeQueueTrack(channel, index)
-                      }}
-                      className="hover:text-text"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+        <SaveNameDialog
+          open={dialogOpen}
+          onSave={(name) => void handleSave(name)}
+          onCancel={() => setDialogOpen(false)}
+        />
       </div>
-
-      <input
-        type="range"
-        aria-label="Seek"
-        min={0}
-        max={duration ?? 0}
-        step={0.1}
-        value={position}
-        disabled={!playingTrack}
-        onChange={(event) => seek(channel, Number(event.target.value))}
-        className="w-full accent-secondary"
-      />
-      <div className="flex justify-center">
-        <Button
-          type="button"
-          size="icon"
-          className={accentButtonClass}
-          aria-label={queue.playing ? 'Stop' : 'Play'}
-          disabled={queue.focusIndex === null}
-          onClick={() => togglePlayStop(channel)}
-        >
-          {queue.playing ? <Pause /> : <Play />}
-        </Button>
-      </div>
-
-      <SaveNameDialog
-        open={dialogOpen}
-        onSave={(name) => void handleSave(name)}
-        onCancel={() => setDialogOpen(false)}
-      />
     </div>
   )
 }
