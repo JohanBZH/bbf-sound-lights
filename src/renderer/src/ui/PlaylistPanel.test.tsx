@@ -31,9 +31,10 @@ beforeEach(() => {
       tracks: [{ filePath: '/music/kick.wav' }, { filePath: '/music/snare.mp3' }],
       focusIndex: null,
       playingIndex: null,
-      playing: false
+      playing: false,
+      repeatMode: 'off'
     },
-    queue2: { tracks: [], focusIndex: null, playingIndex: null, playing: false },
+    queue2: { tracks: [], focusIndex: null, playingIndex: null, playing: false, repeatMode: 'off' },
     trackDurations: { '/music/kick.wav': 65 },
     trackPositions: {}
   })
@@ -111,7 +112,7 @@ describe('PlaylistPanel', () => {
     const user = userEvent.setup()
     render(<PlaylistPanel channel={1} />)
 
-    await user.click(screen.getByRole('button', { name: /play/i }))
+    await user.click(screen.getByRole('button', { name: /^play$/i }))
 
     expect(useAppStore.getState().queue1.playingIndex).toBe(0)
     expect(useAppStore.getState().queue1.playing).toBe(true)
@@ -265,13 +266,217 @@ describe('PlaylistPanel', () => {
     )
   })
 
+  it('double-clicking a row launches it immediately (focus + playingIndex + playing together)', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.dblClick(screen.getByTestId('queue-track-row-1'))
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('pressing Enter on a focused row launches it', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    screen.getByTestId('queue-track-row-0').focus()
+    await user.keyboard('{Enter}')
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('ArrowDown moves focus to the next row and DOM focus follows it', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    screen.getByTestId('queue-track-row-0').focus()
+    await user.keyboard('{ArrowDown}')
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(document.activeElement).toBe(screen.getByTestId('queue-track-row-1'))
+  })
+
+  it('ArrowUp moves focus to the previous row', async () => {
+    useAppStore.getState().setQueueFocus(1, 1)
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    screen.getByTestId('queue-track-row-1').focus()
+    await user.keyboard('{ArrowUp}')
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(0)
+  })
+
+  it('spacebar toggles play/pause for the channel whose row currently has DOM focus', async () => {
+    useAppStore.getState().setQueueFocus(1, 0)
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    screen.getByTestId('queue-track-row-0').focus()
+    await user.keyboard(' ')
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('spacebar does nothing when no row in this channel has focus', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.keyboard(' ')
+
+    expect(useAppStore.getState().queue1.playing).toBe(false)
+  })
+
+  it('Next is disabled at the last track, Previous is disabled at the first', () => {
+    useAppStore.getState().playQueueTrackAt(1, 0)
+    const { rerender } = render(<PlaylistPanel channel={1} />)
+
+    expect(screen.getByRole('button', { name: /previous track/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /next track/i })).toBeEnabled()
+
+    useAppStore.getState().playQueueTrackAt(1, 1)
+    rerender(<PlaylistPanel channel={1} />)
+
+    expect(screen.getByRole('button', { name: /previous track/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /next track/i })).toBeDisabled()
+  })
+
+  it('clicking Next skips to and plays the next track relative to what is playing', async () => {
+    useAppStore.getState().playQueueTrackAt(1, 0)
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.click(screen.getByRole('button', { name: /next track/i }))
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('clicking Previous skips to and plays the previous track, with no wraparound at the start', async () => {
+    useAppStore.getState().playQueueTrackAt(1, 1)
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.click(screen.getByRole('button', { name: /previous track/i }))
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('the Repeat button cycles off -> queue -> track -> off, updating its accessible label', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.click(screen.getByRole('button', { name: /^repeat off$/i }))
+    expect(screen.getByRole('button', { name: /^repeat queue$/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^repeat queue$/i }))
+    expect(screen.getByRole('button', { name: /^repeat track$/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^repeat track$/i }))
+    expect(screen.getByRole('button', { name: /^repeat off$/i })).toBeInTheDocument()
+  })
+
+  it('marks the track that will auto-play next with an indicator, distinct from the playing row', () => {
+    useAppStore.getState().playQueueTrackAt(1, 0)
+    render(<PlaylistPanel channel={1} />)
+
+    expect(screen.getByTestId('queue-track-row-1-up-next')).toBeInTheDocument()
+    expect(screen.queryByTestId('queue-track-row-0-up-next')).not.toBeInTheDocument()
+  })
+
+  it('shows no up-next indicator past the end of the queue when repeat is off', () => {
+    useAppStore.getState().playQueueTrackAt(1, 1)
+    render(<PlaylistPanel channel={1} />)
+
+    expect(screen.queryByTestId('queue-track-row-0-up-next')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('queue-track-row-1-up-next')).not.toBeInTheDocument()
+  })
+
+  it('with repeatMode "queue", the up-next indicator wraps to the first row at the end of the queue', () => {
+    useAppStore.getState().playQueueTrackAt(1, 1)
+    useAppStore.getState().cycleRepeatMode(1)
+    render(<PlaylistPanel channel={1} />)
+
+    expect(screen.getByTestId('queue-track-row-0-up-next')).toBeInTheDocument()
+  })
+
+  it('dragging a row and dropping it on another reorders the queue', () => {
+    render(<PlaylistPanel channel={1} />)
+    const targetRow = screen.getByTestId('queue-track-row-1')
+
+    const dataTransfer = { getData: () => '0' }
+    act(() => {
+      targetRow.dispatchEvent(
+        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
+      )
+    })
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/snare.mp3' },
+      { filePath: '/music/kick.wav' }
+    ])
+  })
+
+  it('a plain OS-file drop on a row still bubbles up to add the file (reorder does not swallow it)', async () => {
+    render(<PlaylistPanel channel={1} />)
+    const row = screen.getByTestId('queue-track-row-0')
+
+    const fileC = { name: '/music/c.mp3' } as unknown as File
+    const dataTransfer = { files: [fileC], getData: () => '' }
+    await act(async () => {
+      row.dispatchEvent(
+        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
+      )
+    })
+
+    await waitFor(() =>
+      expect(useAppStore.getState().queue1.tracks).toEqual([
+        { filePath: '/music/kick.wav' },
+        { filePath: '/music/snare.mp3' },
+        { filePath: '/music/c.mp3' }
+      ])
+    )
+  })
+
+  it('the Clear button confirms, then empties the queue when confirmed', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.click(screen.getByRole('button', { name: /clear playlist/i }))
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([])
+  })
+
+  it('the Clear button leaves the queue untouched if the confirmation is cancelled', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.click(screen.getByRole('button', { name: /clear playlist/i }))
+
+    expect(useAppStore.getState().queue1.tracks).toHaveLength(2)
+  })
+
+  it('shows the track count and total duration in the header', () => {
+    render(<PlaylistPanel channel={1} />)
+
+    expect(screen.getByText(/2 tracks · 1:05/i)).toBeInTheDocument()
+  })
+
   it('only reflects its own channel queue, not the other channel', () => {
     useAppStore.setState({
       queue2: {
         tracks: [{ filePath: '/music/other.wav' }],
         focusIndex: null,
         playingIndex: null,
-        playing: false
+        playing: false,
+        repeatMode: 'off'
       }
     })
     render(<PlaylistPanel channel={1} />)

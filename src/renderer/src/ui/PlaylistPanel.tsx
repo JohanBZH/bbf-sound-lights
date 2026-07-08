@@ -1,5 +1,18 @@
-import { useState } from 'react'
-import { ArrowDown, ArrowUp, Pause, Play, Save, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  ListX,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Save,
+  SkipBack,
+  SkipForward,
+  Trash2
+} from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import { seek } from '../audio/trackPlayer'
 import { Button } from '../components/ui/button'
@@ -28,16 +41,71 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const trackDurations = useAppStore((state) => state.trackDurations)
   const trackPositions = useAppStore((state) => state.trackPositions)
   const setQueueFocus = useAppStore((state) => state.setQueueFocus)
+  const moveQueueFocus = useAppStore((state) => state.moveQueueFocus)
   const togglePlayStop = useAppStore((state) => state.togglePlayStop)
   const removeQueueTrack = useAppStore((state) => state.removeQueueTrack)
   const addQueueTrack = useAppStore((state) => state.addQueueTrack)
   const sortQueueTracksByName = useAppStore((state) => state.sortQueueTracksByName)
+  const loadQueueTracks = useAppStore((state) => state.loadQueueTracks)
+  const playQueueTrackAt = useAppStore((state) => state.playQueueTrackAt)
+  const skipQueueTrack = useAppStore((state) => state.skipQueueTrack)
+  const reorderQueueTrack = useAppStore((state) => state.reorderQueueTrack)
+  const cycleRepeatMode = useAppStore((state) => state.cycleRepeatMode)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
+  const rowRefs = useRef<(HTMLTableRowElement | null)[]>([])
+
+  // Keeps actual DOM focus following the store's focusIndex, whichever action moved it
+  // (click, arrow keys, double-click/Enter launch, skip buttons) -- so the next arrow-key
+  // press or spacebar always lands on the right row, not just after a plain click.
+  useEffect(() => {
+    if (queue.focusIndex !== null) {
+      rowRefs.current[queue.focusIndex]?.focus()
+    }
+  }, [queue.focusIndex])
 
   const handleSort = (): void => {
     sortQueueTracksByName(channel, sortDirection)
     setSortDirection((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+  }
+
+  // skipQueueTrack always clamps (never wraps), regardless of repeat mode -- repeat only
+  // affects what happens automatically when a track ends naturally (queueTrackEnded), not a
+  // manual Next/Previous click. So these buttons simply disable at the real ends of the list.
+  const referenceIndex = queue.playingIndex ?? queue.focusIndex
+  const hasPrevious = referenceIndex !== null && referenceIndex > 0
+  const hasNext = referenceIndex !== null && referenceIndex < queue.tracks.length - 1
+
+  // Mirrors queueTrackEnded's own "what plays after this" logic, so the "up next" marker in
+  // the list always points at the track that will actually start when the current one ends.
+  const nextUpIndex = (): number | null => {
+    if (queue.playingIndex === null) return null
+    const raw = queue.playingIndex + 1
+    if (raw < queue.tracks.length) return raw
+    if (queue.repeatMode === 'queue' && queue.tracks.length > 0) return 0
+    return null
+  }
+  const upNextIndex = nextUpIndex()
+
+  const totalSeconds = queue.tracks.reduce(
+    (sum, track) => sum + (trackDurations[track.filePath] ?? 0),
+    0
+  )
+
+  const handleClear = (): void => {
+    if (queue.tracks.length === 0) return
+    const confirmed = window.confirm(
+      `Clear all ${queue.tracks.length} tracks from Playlist ${channel === 1 ? 'A' : 'B'}?`
+    )
+    if (confirmed) {
+      loadQueueTracks(channel, [])
+    }
+  }
+
+  const REPEAT_LABEL: Record<'off' | 'queue' | 'track', string> = {
+    off: 'Repeat off',
+    queue: 'Repeat queue',
+    track: 'Repeat track'
   }
 
   const playingTrack = queue.playingIndex !== null ? queue.tracks[queue.playingIndex] : undefined
@@ -106,6 +174,9 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
         <div className="flex items-center justify-between">
           <span className={cn('text-sm font-semibold', accentTextClass)}>
             Playlist {channel === 1 ? 'A' : 'B'}
+            <span className="ml-2 text-xs font-normal text-text-muted">
+              {queue.tracks.length} tracks · {formatDuration(totalSeconds)}
+            </span>
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -138,17 +209,49 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
               {queue.tracks.map((track, index) => {
                 const isFocused = queue.focusIndex === index
                 const isPlaying = queue.playingIndex === index
+                const isUpNext = !isPlaying && index === upNextIndex
                 return (
                   <tr
                     key={`${track.filePath}-${index}`}
+                    ref={(el) => {
+                      rowRefs.current[index] = el
+                    }}
                     data-testid={`queue-track-row-${index}`}
                     data-focused={isFocused}
                     data-playing={isPlaying}
                     tabIndex={0}
+                    draggable
                     onClick={() => setQueueFocus(channel, index)}
+                    onDoubleClick={() => playQueueTrackAt(channel, index)}
+                    onFocus={() => setQueueFocus(channel, index)}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData('application/x-queue-track-index', String(index))
+                    }}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault()
+                      const raw = event.dataTransfer.getData('application/x-queue-track-index')
+                      // Empty string means this wasn't a reorder drag -- don't stop propagation,
+                      // so it bubbles up to the container's own handleDrop (OS files / an
+                      // in-app text/plain drag from elsewhere, e.g. SampleLibrary).
+                      if (raw === '') return
+                      event.stopPropagation()
+                      reorderQueueTrack(channel, Number(raw), index)
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === 'Delete' || event.key === 'Backspace') {
                         removeQueueTrack(channel, index)
+                      } else if (event.key === ' ') {
+                        event.preventDefault()
+                        togglePlayStop(channel)
+                      } else if (event.key === 'Enter') {
+                        playQueueTrackAt(channel, index)
+                      } else if (event.key === 'ArrowUp') {
+                        event.preventDefault()
+                        moveQueueFocus(channel, -1)
+                      } else if (event.key === 'ArrowDown') {
+                        event.preventDefault()
+                        moveQueueFocus(channel, 1)
                       }
                     }}
                     className={cn(
@@ -157,7 +260,15 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                       isPlaying && 'bg-secondary/20 text-secondary'
                     )}
                   >
-                    <td className="px-2 py-1.5">{trackName(track.filePath)}</td>
+                    <td className="px-2 py-1.5">
+                      {isUpNext && (
+                        <ChevronRight
+                          className={cn('mr-1 inline size-3.5', accentTextClass)}
+                          data-testid={`queue-track-row-${index}-up-next`}
+                        />
+                      )}
+                      {trackName(track.filePath)}
+                    </td>
                     <td className="px-2 py-1.5 text-text-muted">
                       {formatDuration(trackDurations[track.filePath])}
                     </td>
@@ -193,7 +304,27 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           onChange={(event) => seek(channel, Number(event.target.value))}
           className="w-full accent-secondary"
         />
-        <div className="flex justify-center">
+        <div className="flex items-center justify-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className={cn(queue.repeatMode !== 'off' && accentTextClass)}
+            aria-label={REPEAT_LABEL[queue.repeatMode]}
+            onClick={() => cycleRepeatMode(channel)}
+          >
+            {queue.repeatMode === 'track' ? <Repeat1 /> : <Repeat />}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            className={accentButtonClass}
+            aria-label="Previous track"
+            disabled={!hasPrevious}
+            onClick={() => skipQueueTrack(channel, -1)}
+          >
+            <SkipBack />
+          </Button>
           <Button
             type="button"
             size="icon"
@@ -203,6 +334,26 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
             onClick={() => togglePlayStop(channel)}
           >
             {queue.playing ? <Pause /> : <Play />}
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            className={accentButtonClass}
+            aria-label="Next track"
+            disabled={!hasNext}
+            onClick={() => skipQueueTrack(channel, 1)}
+          >
+            <SkipForward />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Clear playlist"
+            disabled={queue.tracks.length === 0}
+            onClick={handleClear}
+          >
+            <ListX />
           </Button>
         </div>
 

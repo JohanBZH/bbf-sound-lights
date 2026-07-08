@@ -88,8 +88,20 @@ describe('trackPlayer', () => {
 
   beforeEach(() => {
     useAppStore.setState({
-      queue1: { tracks: [], focusIndex: null, playingIndex: null, playing: false },
-      queue2: { tracks: [], focusIndex: null, playingIndex: null, playing: false },
+      queue1: {
+        tracks: [],
+        focusIndex: null,
+        playingIndex: null,
+        playing: false,
+        repeatMode: 'off'
+      },
+      queue2: {
+        tracks: [],
+        focusIndex: null,
+        playingIndex: null,
+        playing: false,
+        repeatMode: 'off'
+      },
       trackDurations: {},
       trackPositions: {}
     })
@@ -184,6 +196,41 @@ describe('trackPlayer', () => {
     channel1Audio.onended?.()
 
     expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+  })
+
+  it('with repeatMode "track", the native ended event restarts the same track instead of advancing', async () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.setState((state) => ({ queue1: { ...state.queue1, repeatMode: 'track' } }))
+    useAppStore.getState().setQueueFocus(1, 0)
+    useAppStore.getState().togglePlayStop(1)
+    await flushMicrotasks()
+
+    const [channel1Audio] = createdAudioElements
+    channel1Audio.currentTime = 42
+    channel1Audio.play.mockClear()
+    channel1Audio.onended?.()
+
+    expect(channel1Audio.currentTime).toBe(0)
+    expect(channel1Audio.play).toHaveBeenCalled()
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+  })
+
+  it('with repeatMode "queue", the native ended event on the last track wraps to the first', async () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.setState((state) => ({ queue1: { ...state.queue1, repeatMode: 'queue' } }))
+    useAppStore.getState().setQueueFocus(1, 1)
+    useAppStore.getState().togglePlayStop(1)
+    await flushMicrotasks()
+
+    const [channel1Audio] = createdAudioElements
+    channel1Audio.onended?.()
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
   })
 
   it('the native loadedmetadata event records the duration for the loaded file path', async () => {

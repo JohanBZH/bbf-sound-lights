@@ -26,8 +26,8 @@ beforeEach(() => {
   })
 
   useAppStore.setState({
-    queue1: { tracks: [], focusIndex: null, playingIndex: null, playing: false },
-    queue2: { tracks: [], focusIndex: null, playingIndex: null, playing: false }
+    queue1: { tracks: [], focusIndex: null, playingIndex: null, playing: false, repeatMode: 'off' },
+    queue2: { tracks: [], focusIndex: null, playingIndex: null, playing: false, repeatMode: 'off' }
   })
 })
 

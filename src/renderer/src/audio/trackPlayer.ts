@@ -46,6 +46,16 @@ function buildChannelPlayer(channel: Channel): ChannelPlayer {
   const player: ChannelPlayer = { audio, loadedFilePath: null, objectUrl: null }
 
   audio.onended = () => {
+    // repeat-track restarts the SAME track, so playingIndex never changes -- initTrackPlayer's
+    // subscribe callback below only reloads on a playingIndex/playing diff, so it would never
+    // notice a same-index "restart" if this went through queueTrackEnded. Handled directly
+    // here instead; repeat-queue wraparound is handled inside queueTrackEnded itself.
+    const queue = channel === 1 ? useAppStore.getState().queue1 : useAppStore.getState().queue2
+    if (queue.repeatMode === 'track') {
+      audio.currentTime = 0
+      void audio.play()
+      return
+    }
     useAppStore.getState().queueTrackEnded(channel)
   }
   audio.onloadedmetadata = () => {

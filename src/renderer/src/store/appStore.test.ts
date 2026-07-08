@@ -361,13 +361,15 @@ describe('appStore', () => {
       tracks: [],
       focusIndex: null,
       playingIndex: null,
-      playing: false
+      playing: false,
+      repeatMode: 'off'
     })
     expect(state.queue2).toEqual({
       tracks: [],
       focusIndex: null,
       playingIndex: null,
-      playing: false
+      playing: false,
+      repeatMode: 'off'
     })
   })
 
@@ -383,7 +385,8 @@ describe('appStore', () => {
       tracks: [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }],
       focusIndex: null,
       playingIndex: null,
-      playing: false
+      playing: false,
+      repeatMode: 'off'
     })
   })
 
@@ -696,6 +699,156 @@ describe('appStore', () => {
 
     expect(useAppStore.getState().queue1.playingIndex).toBe(0)
     expect(useAppStore.getState().queue1.playing).toBe(false)
+  })
+
+  it('queueTrackEnded wraps to the first track when repeatMode is "queue"', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.setState((state) => ({ queue1: { ...state.queue1, repeatMode: 'queue' } }))
+    useAppStore.getState().setQueueFocus(1, 1)
+    useAppStore.getState().togglePlayStop(1)
+
+    useAppStore.getState().queueTrackEnded(1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(0)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('playQueueTrackAt sets focus, playingIndex and playing together for a valid index', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+
+    useAppStore.getState().playQueueTrackAt(1, 1)
+
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('playQueueTrackAt does nothing for an out-of-range index', () => {
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+
+    useAppStore.getState().playQueueTrackAt(1, 5)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBeNull()
+    expect(useAppStore.getState().queue1.playing).toBe(false)
+  })
+
+  it('skipQueueTrack moves to and plays the next track relative to what is currently playing', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [
+        { filePath: '/music/a.mp3' },
+        { filePath: '/music/b.mp3' },
+        { filePath: '/music/c.mp3' }
+      ])
+    useAppStore.getState().playQueueTrackAt(1, 0)
+
+    useAppStore.getState().skipQueueTrack(1, 1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(1)
+    expect(useAppStore.getState().queue1.playing).toBe(true)
+  })
+
+  it('skipQueueTrack falls back to the focused track when nothing is playing yet', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.getState().setQueueFocus(1, 1)
+
+    useAppStore.getState().skipQueueTrack(1, -1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+  })
+
+  it('skipQueueTrack does not wrap past the end of the queue', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.getState().playQueueTrackAt(1, 1)
+
+    useAppStore.getState().skipQueueTrack(1, 1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(1)
+  })
+
+  it('skipQueueTrack does not wrap past the start of the queue', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+    useAppStore.getState().playQueueTrackAt(1, 0)
+
+    useAppStore.getState().skipQueueTrack(1, -1)
+
+    expect(useAppStore.getState().queue1.playingIndex).toBe(0)
+  })
+
+  it('skipQueueTrack on one channel does not affect the other', () => {
+    useAppStore.getState().loadQueueTracks(2, [{ filePath: '/music/z.mp3' }])
+    useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
+
+    useAppStore.getState().skipQueueTrack(1, 1)
+
+    expect(useAppStore.getState().queue2.playingIndex).toBeNull()
+  })
+
+  it('reorderQueueTrack moves a track and keeps focus/playing following it by identity', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [
+        { filePath: '/music/a.mp3' },
+        { filePath: '/music/b.mp3' },
+        { filePath: '/music/c.mp3' }
+      ])
+    useAppStore.getState().playQueueTrackAt(1, 0) // playing/focused on a.mp3
+
+    useAppStore.getState().reorderQueueTrack(1, 0, 2)
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/b.mp3' },
+      { filePath: '/music/c.mp3' },
+      { filePath: '/music/a.mp3' }
+    ])
+    expect(useAppStore.getState().queue1.playingIndex).toBe(2)
+    expect(useAppStore.getState().queue1.focusIndex).toBe(2)
+  })
+
+  it('reorderQueueTrack does nothing for an out-of-range or no-op move', () => {
+    useAppStore
+      .getState()
+      .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
+
+    useAppStore.getState().reorderQueueTrack(1, 0, 0)
+    useAppStore.getState().reorderQueueTrack(1, 0, 5)
+
+    expect(useAppStore.getState().queue1.tracks).toEqual([
+      { filePath: '/music/a.mp3' },
+      { filePath: '/music/b.mp3' }
+    ])
+  })
+
+  it('cycleRepeatMode cycles off -> queue -> track -> off', () => {
+    useAppStore.setState((state) => ({ queue1: { ...state.queue1, repeatMode: 'off' } }))
+    expect(useAppStore.getState().queue1.repeatMode).toBe('off')
+
+    useAppStore.getState().cycleRepeatMode(1)
+    expect(useAppStore.getState().queue1.repeatMode).toBe('queue')
+
+    useAppStore.getState().cycleRepeatMode(1)
+    expect(useAppStore.getState().queue1.repeatMode).toBe('track')
+
+    useAppStore.getState().cycleRepeatMode(1)
+    expect(useAppStore.getState().queue1.repeatMode).toBe('off')
+  })
+
+  it('cycleRepeatMode on one channel does not affect the other', () => {
+    useAppStore.getState().cycleRepeatMode(1)
+
+    expect(useAppStore.getState().queue2.repeatMode).toBe('off')
   })
 
   it('setTrackDuration records a duration keyed by file path, without affecting other paths', () => {

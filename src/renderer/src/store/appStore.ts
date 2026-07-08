@@ -48,13 +48,15 @@ export interface PlaylistQueueState {
   focusIndex: number | null
   playingIndex: number | null
   playing: boolean
+  repeatMode: 'off' | 'queue' | 'track'
 }
 
 const initialQueue: PlaylistQueueState = {
   tracks: [],
   focusIndex: null,
   playingIndex: null,
-  playing: false
+  playing: false,
+  repeatMode: 'off'
 }
 
 const initialPads: Record<PadId, PadState> = Object.fromEntries(
@@ -109,6 +111,10 @@ export interface AppState {
   focusFirstQueueTrack: (channel: Channel) => void
   togglePlayStop: (channel: Channel) => void
   queueTrackEnded: (channel: Channel) => void
+  playQueueTrackAt: (channel: Channel, index: number) => void
+  skipQueueTrack: (channel: Channel, direction: 1 | -1) => void
+  reorderQueueTrack: (channel: Channel, fromIndex: number, toIndex: number) => void
+  cycleRepeatMode: (channel: Channel) => void
 
   trackDurations: Record<string, number>
   trackPositions: Record<string, number>
@@ -216,8 +222,16 @@ export const useAppStore = create<AppState>()((set) => ({
   queue1: { ...initialQueue },
   queue2: { ...initialQueue },
   loadQueueTracks: (channel, tracks) =>
-    set(() => ({
-      [queueKey(channel)]: { tracks, focusIndex: null, playingIndex: null, playing: false }
+    set((state) => ({
+      [queueKey(channel)]: {
+        tracks,
+        focusIndex: null,
+        playingIndex: null,
+        playing: false,
+        // repeatMode is a deck-level playback preference, not tied to a specific playlist --
+        // loading a new one shouldn't silently turn off a repeat setting the user had on.
+        repeatMode: state[queueKey(channel)].repeatMode
+      }
     })),
   addQueueTrack: (channel, filePath) =>
     set((state) => {
@@ -238,7 +252,7 @@ export const useAppStore = create<AppState>()((set) => ({
       const playingIndex = adjust(queue.playingIndex)
       const playing = playingIndex === null ? false : queue.playing
 
-      return { [queueKey(channel)]: { tracks, focusIndex, playingIndex, playing } }
+      return { [queueKey(channel)]: { ...queue, tracks, focusIndex, playingIndex, playing } }
     }),
   // Re-orders the actual queue (not just how it's displayed) -- unlike SampleLibrary's
   // display-only sort, track order here IS the playback order (next/previous, autoplay),
@@ -296,12 +310,17 @@ export const useAppStore = create<AppState>()((set) => ({
       }
       return { [queueKey(channel)]: { ...queue, playingIndex: queue.focusIndex, playing: true } }
     }),
+  // Note: repeatMode === 'track' never reaches this action -- trackPlayer.ts's onended
+  // handler intercepts that case and restarts the same track directly (see its comment),
+  // since queueTrackEnded advancing playingIndex wouldn't trigger a reload for an unchanged
+  // index. This action only ever sees 'off' or 'queue'.
   queueTrackEnded: (channel) =>
     set((state) => {
       const queue = state[queueKey(channel)]
-      const nextIndex = queue.playingIndex !== null ? queue.playingIndex + 1 : null
-      const hasNext = nextIndex !== null && nextIndex < queue.tracks.length
-      const playingIndex = hasNext ? nextIndex : queue.playingIndex
+      const rawNextIndex = queue.playingIndex !== null ? queue.playingIndex + 1 : null
+      const hasNext = rawNextIndex !== null && rawNextIndex < queue.tracks.length
+      const wraps = !hasNext && queue.repeatMode === 'queue' && queue.tracks.length > 0
+      const playingIndex = hasNext ? rawNextIndex : wraps ? 0 : queue.playingIndex
       // Focus follows playback automatically only if it was already tracking it (the
       // common "just let the playlist play through" case) -- if focus had already been
       // moved elsewhere (fast-forward/rewind), it stays put per the user-confirmed model.
@@ -311,9 +330,63 @@ export const useAppStore = create<AppState>()((set) => ({
           ...queue,
           playingIndex,
           focusIndex,
-          playing: hasNext
+          playing: hasNext || wraps
         }
       }
+    }),
+  playQueueTrackAt: (channel, index) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (index < 0 || index >= queue.tracks.length) return {}
+      return {
+        [queueKey(channel)]: { ...queue, focusIndex: index, playingIndex: index, playing: true }
+      }
+    }),
+  skipQueueTrack: (channel, direction) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (queue.tracks.length === 0) return {}
+      const base = queue.playingIndex ?? queue.focusIndex ?? 0
+      const next = base + direction
+      if (next < 0 || next >= queue.tracks.length) return {}
+      return {
+        [queueKey(channel)]: { ...queue, focusIndex: next, playingIndex: next, playing: true }
+      }
+    }),
+  // Mirrors sortQueueTracksByName's remap approach: capture the focused/playing track
+  // objects before mutating the array, then recompute both indices via indexOf so they keep
+  // following the same track through the reorder (including when the moved track IS the
+  // focused/playing one).
+  reorderQueueTrack: (channel, fromIndex, toIndex) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (
+        fromIndex < 0 ||
+        fromIndex >= queue.tracks.length ||
+        toIndex < 0 ||
+        toIndex >= queue.tracks.length ||
+        fromIndex === toIndex
+      ) {
+        return {}
+      }
+      const focusedTrack = queue.focusIndex !== null ? queue.tracks[queue.focusIndex] : null
+      const playingTrack = queue.playingIndex !== null ? queue.tracks[queue.playingIndex] : null
+
+      const tracks = [...queue.tracks]
+      const [moved] = tracks.splice(fromIndex, 1)
+      tracks.splice(toIndex, 0, moved)
+
+      const focusIndex = focusedTrack ? tracks.indexOf(focusedTrack) : null
+      const playingIndex = playingTrack ? tracks.indexOf(playingTrack) : null
+
+      return { [queueKey(channel)]: { ...queue, tracks, focusIndex, playingIndex } }
+    }),
+  cycleRepeatMode: (channel) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      const next =
+        queue.repeatMode === 'off' ? 'queue' : queue.repeatMode === 'queue' ? 'track' : 'off'
+      return { [queueKey(channel)]: { ...queue, repeatMode: next } }
     }),
 
   trackDurations: {},
