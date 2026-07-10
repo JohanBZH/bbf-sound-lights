@@ -355,6 +355,9 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           >
             <ListX />
           </Button>
+          <span className="ml-1 min-w-22 text-xs tabular-nums text-text-muted">
+            {playingTrack ? `${formatDuration(position)} / ${formatDuration(duration)}` : '--:-- / --:--'}
+          </span>
         </div>
 
         <SaveNameDialog
