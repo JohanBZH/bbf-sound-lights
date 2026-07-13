@@ -55,67 +55,54 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 4px;
   padding: 8px;
   border-radius: 6px;
   /* Border color intentionally left unset here -- applied per-pad via a Tailwind
-     border-{color} utility class matching the deck's active mode tab (see Pad in
-     PadGrid.tsx), not a fixed color. */
+     border-{color} utility class matching the deck's accent color (see Pad in PadGrid.tsx). */
   border-width: 1px;
   border-style: solid;
   /* 50% opacity so the deck panel's texture/tint layer underneath shows through -- border and
      text stay on their own elements/colors, fully opaque, unaffected by this. */
   background-color: color-mix(in srgb, var(--color-background-mute) 50%, transparent);
-  min-width: 80px;
+  min-width: 96px;
   cursor: pointer;
 }
 
-.hidden-indicator-dot {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  animation: pad-led-blink 1s steps(1) infinite;
+.pad-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
 }
 
-.pad[data-selected='true'] {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary);
+.pad-modes {
+  display: flex;
+  gap: 2px;
 }
 
-.pad-led {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background-color: var(--color-background);
-  border: 1px solid var(--color-tertiary);
+.pad-mode-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 4px;
+  cursor: pointer;
 }
 
-.pad-led[data-led-state='on'] {
-  background-color: var(--color-primary);
-}
-
-.pad-led[data-led-state='blinking'] {
-  background-color: var(--color-primary);
-  animation: pad-led-blink 1s steps(1) infinite;
-}
-
-@keyframes pad-led-blink {
-  50% {
-    opacity: 0.2;
-  }
+.pad-mode-button:hover {
+  background-color: color-mix(in srgb, var(--color-text) 12%, transparent);
 }
 
 .pad-label {
-  font-size: 20px;
-  text-align: center;
+  font-size: 16px;
   color: var(--color-text);
 }
 
 .pad-sample-name {
-  font-size: 16px;
+  display: block;
+  font-size: 12px;
   color: var(--color-secondary);
+  overflow-wrap: break-word;
+  word-break: break-word;
 }

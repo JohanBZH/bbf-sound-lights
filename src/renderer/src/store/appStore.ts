@@ -37,6 +37,10 @@ export interface MixerState {
 
 export interface PlaylistQueueTrack {
   filePath: string
+  // Scoped to this (playlist, track) pairing, not global to the file -- the same file can
+  // carry a different note in a different playlist. Persisted by writing the whole playlist
+  // back to disk (see Notes.tsx), so it only survives if `loadedPlaylistName` is set below.
+  note?: string
 }
 
 export interface PlaylistQueueState {
@@ -49,6 +53,10 @@ export interface PlaylistQueueState {
   playingIndex: number | null
   playing: boolean
   repeatMode: 'off' | 'queue' | 'track'
+  // The saved playlist this queue was last loaded from (via PlaylistLibrary's Load button),
+  // or null for an ad hoc queue (built via drag-and-drop or the add-track button). Notes.tsx
+  // uses this to know which file to silently write back to when a note is edited.
+  loadedPlaylistName: string | null
 }
 
 const initialQueue: PlaylistQueueState = {
@@ -56,7 +64,8 @@ const initialQueue: PlaylistQueueState = {
   focusIndex: null,
   playingIndex: null,
   playing: false,
-  repeatMode: 'off'
+  repeatMode: 'off',
+  loadedPlaylistName: null
 }
 
 const initialPads: Record<PadId, PadState> = Object.fromEntries(
@@ -102,7 +111,11 @@ export interface AppState {
 
   queue1: PlaylistQueueState
   queue2: PlaylistQueueState
-  loadQueueTracks: (channel: Channel, tracks: PlaylistQueueTrack[]) => void
+  loadQueueTracks: (
+    channel: Channel,
+    tracks: PlaylistQueueTrack[],
+    loadedPlaylistName?: string
+  ) => void
   addQueueTrack: (channel: Channel, filePath: string) => void
   removeQueueTrack: (channel: Channel, index: number) => void
   sortQueueTracksByName: (channel: Channel, direction: 'asc' | 'desc') => void
@@ -115,6 +128,12 @@ export interface AppState {
   skipQueueTrack: (channel: Channel, direction: 1 | -1) => void
   reorderQueueTrack: (channel: Channel, fromIndex: number, toIndex: number) => void
   cycleRepeatMode: (channel: Channel) => void
+  setTrackNote: (channel: Channel, index: number, note: string) => void
+
+  // Which deck's queue had its focusIndex changed most recently -- lets the single, shared
+  // Notes block (in the sidebar) show the right deck's focused-track note even though both
+  // decks' queues can have a non-null focusIndex at the same time.
+  lastFocusedChannel: Channel | null
 
   trackDurations: Record<string, number>
   trackPositions: Record<string, number>
@@ -126,6 +145,12 @@ export interface AppState {
   // component (PlaylistPanel's Save dialog) it has no other reference to.
   playlistLibraryVersion: number
   refreshPlaylistLibrary: () => void
+
+  // Same pattern as playlistLibraryVersion above, but for presets: the Save button lives in
+  // the top bar (next to ConnectionStatus) while the preset list/combobox lives in
+  // PresetManager -- this is how the sibling refetches after a save.
+  presetLibraryVersion: number
+  refreshPresetLibrary: () => void
 
   mixer: MixerState
   setChannelVolume: (channel: Channel, value: number) => void
@@ -221,7 +246,7 @@ export const useAppStore = create<AppState>()((set) => ({
 
   queue1: { ...initialQueue },
   queue2: { ...initialQueue },
-  loadQueueTracks: (channel, tracks) =>
+  loadQueueTracks: (channel, tracks, loadedPlaylistName) =>
     set((state) => ({
       [queueKey(channel)]: {
         tracks,
@@ -230,7 +255,8 @@ export const useAppStore = create<AppState>()((set) => ({
         playing: false,
         // repeatMode is a deck-level playback preference, not tied to a specific playlist --
         // loading a new one shouldn't silently turn off a repeat setting the user had on.
-        repeatMode: state[queueKey(channel)].repeatMode
+        repeatMode: state[queueKey(channel)].repeatMode,
+        loadedPlaylistName: loadedPlaylistName ?? null
       }
     })),
   addQueueTrack: (channel, filePath) =>
@@ -276,7 +302,8 @@ export const useAppStore = create<AppState>()((set) => ({
     }),
   setQueueFocus: (channel, index) =>
     set((state) => ({
-      [queueKey(channel)]: { ...state[queueKey(channel)], focusIndex: index }
+      [queueKey(channel)]: { ...state[queueKey(channel)], focusIndex: index },
+      lastFocusedChannel: channel
     })),
   moveQueueFocus: (channel, delta) =>
     set((state) => {
@@ -284,7 +311,7 @@ export const useAppStore = create<AppState>()((set) => ({
       if (queue.tracks.length === 0) return {}
       const base = queue.focusIndex ?? 0
       const clamped = Math.min(Math.max(base + delta, 0), queue.tracks.length - 1)
-      return { [queueKey(channel)]: { ...queue, focusIndex: clamped } }
+      return { [queueKey(channel)]: { ...queue, focusIndex: clamped }, lastFocusedChannel: channel }
     }),
   // A freshly loaded playlist has no focus (loadQueueTracks resets it to null), so Play has
   // nothing to act on until something is focused -- this gives the hardware "load" button (and
@@ -339,7 +366,8 @@ export const useAppStore = create<AppState>()((set) => ({
       const queue = state[queueKey(channel)]
       if (index < 0 || index >= queue.tracks.length) return {}
       return {
-        [queueKey(channel)]: { ...queue, focusIndex: index, playingIndex: index, playing: true }
+        [queueKey(channel)]: { ...queue, focusIndex: index, playingIndex: index, playing: true },
+        lastFocusedChannel: channel
       }
     }),
   skipQueueTrack: (channel, direction) =>
@@ -350,7 +378,8 @@ export const useAppStore = create<AppState>()((set) => ({
       const next = base + direction
       if (next < 0 || next >= queue.tracks.length) return {}
       return {
-        [queueKey(channel)]: { ...queue, focusIndex: next, playingIndex: next, playing: true }
+        [queueKey(channel)]: { ...queue, focusIndex: next, playingIndex: next, playing: true },
+        lastFocusedChannel: channel
       }
     }),
   // Mirrors sortQueueTracksByName's remap approach: capture the focused/playing track
@@ -388,6 +417,15 @@ export const useAppStore = create<AppState>()((set) => ({
         queue.repeatMode === 'off' ? 'queue' : queue.repeatMode === 'queue' ? 'track' : 'off'
       return { [queueKey(channel)]: { ...queue, repeatMode: next } }
     }),
+  setTrackNote: (channel, index, note) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (index < 0 || index >= queue.tracks.length) return {}
+      const tracks = queue.tracks.map((track, i) => (i === index ? { ...track, note } : track))
+      return { [queueKey(channel)]: { ...queue, tracks } }
+    }),
+
+  lastFocusedChannel: null,
 
   trackDurations: {},
   setTrackDuration: (filePath, seconds) =>
@@ -399,6 +437,10 @@ export const useAppStore = create<AppState>()((set) => ({
   playlistLibraryVersion: 0,
   refreshPlaylistLibrary: () =>
     set((state) => ({ playlistLibraryVersion: state.playlistLibraryVersion + 1 })),
+
+  presetLibraryVersion: 0,
+  refreshPresetLibrary: () =>
+    set((state) => ({ presetLibraryVersion: state.presetLibraryVersion + 1 })),
 
   mixer: {
     channel1: { ...initialChannelMixer },

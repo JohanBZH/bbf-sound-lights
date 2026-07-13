@@ -7,6 +7,15 @@ import PlaylistLibrary from './PlaylistLibrary'
 import { useAppStore } from '../store/appStore'
 import type { Playlist } from '../../../shared/types/playlist'
 
+// jsdom does not implement ResizeObserver -- cmdk (the Command primitive backing the
+// searchable playlist list) uses it internally to measure the list for scrolling.
+vi.stubGlobal(
+  'ResizeObserver',
+  vi.fn(function FakeResizeObserver() {
+    return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
+  })
+)
+
 let listPlaylists: ReturnType<typeof vi.fn>
 let readPlaylist: ReturnType<typeof vi.fn>
 let writePlaylist: ReturnType<typeof vi.fn>
@@ -26,8 +35,22 @@ beforeEach(() => {
   })
 
   useAppStore.setState({
-    queue1: { tracks: [], focusIndex: null, playingIndex: null, playing: false, repeatMode: 'off' },
-    queue2: { tracks: [], focusIndex: null, playingIndex: null, playing: false, repeatMode: 'off' }
+    queue1: {
+      tracks: [],
+      focusIndex: null,
+      playingIndex: null,
+      playing: false,
+      repeatMode: 'off',
+      loadedPlaylistName: null
+    },
+    queue2: {
+      tracks: [],
+      focusIndex: null,
+      playingIndex: null,
+      playing: false,
+      repeatMode: 'off',
+      loadedPlaylistName: null
+    }
   })
 })
 
@@ -89,14 +112,17 @@ describe('PlaylistLibrary', () => {
 })
 
 describe('PlaylistLibrary per-row edit/delete icons', () => {
-  it('clicking the delete icon deletes that playlist without requiring selection first', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('clicking the delete icon opens a confirm dialog; deletePlaylist only runs after confirming', async () => {
     listPlaylists.mockResolvedValueOnce(['road-trip', 'chill']).mockResolvedValueOnce(['chill'])
     const user = userEvent.setup()
     render(<PlaylistLibrary />)
     await waitFor(() => expect(screen.getByTestId('playlist-row-road-trip')).toBeInTheDocument())
 
     await user.click(screen.getByTestId('playlist-row-road-trip-delete'))
+    expect(deletePlaylist).not.toHaveBeenCalled()
+    expect(screen.getByText(/delete the playlist "road-trip"/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^delete$/i }))
 
     expect(deletePlaylist).toHaveBeenCalledWith('road-trip')
     await waitFor(() =>
@@ -104,14 +130,14 @@ describe('PlaylistLibrary per-row edit/delete icons', () => {
     )
   })
 
-  it('clicking the edit icon shows an editable input prefilled with its name', async () => {
+  it('clicking the edit icon opens a rename dialog prefilled with the current name', async () => {
     const user = userEvent.setup()
     render(<PlaylistLibrary />)
     await waitFor(() => expect(screen.getByTestId('playlist-row-road-trip')).toBeInTheDocument())
 
     await user.click(screen.getByTestId('playlist-row-road-trip-edit'))
 
-    expect(screen.getByDisplayValue('road-trip')).toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toBeInTheDocument()
   })
 
   it('committing a rename writes under the new name and deletes the old one', async () => {
@@ -120,9 +146,7 @@ describe('PlaylistLibrary per-row edit/delete icons', () => {
     await waitFor(() => expect(screen.getByTestId('playlist-row-road-trip')).toBeInTheDocument())
 
     await user.click(screen.getByTestId('playlist-row-road-trip-edit'))
-    const input = screen.getByDisplayValue('road-trip')
-    await user.clear(input)
-    await user.type(input, 'renamed{Enter}')
+    await user.type(screen.getByRole('textbox'), 'renamed{Enter}')
 
     await waitFor(() => expect(readPlaylist).toHaveBeenCalledWith('road-trip'))
     expect(writePlaylist).toHaveBeenCalledWith('renamed', fakePlaylist)

@@ -1,24 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { initMidiConnection } from './midi/connection'
 import { initAudioEngine } from './audio/audioEngine'
 import { initTrackPlayer } from './audio/trackPlayer'
 import { initLedScheduler } from './midi/ledScheduler'
 import { useAppStore } from './store/appStore'
 import PadGrid from './ui/PadGrid'
-import SampleLibrary from './ui/SampleLibrary'
 import PresetManager from './ui/PresetManager'
+import Notes from './ui/Notes'
+import { flushQueueNotes } from './lib/flushQueueNotes'
 import PlaylistLibrary from './ui/PlaylistLibrary'
 import PlaylistPanel from './ui/PlaylistPanel'
 import ConnectionStatus from './ui/ConnectionStatus'
+import SavePresetButton from './ui/SavePresetButton'
 import ChannelControl from './ui/ChannelControl'
 import Crossfader from './ui/Crossfader'
-import { assignSampleToPad } from './ui/assignSampleToPad'
-import type { PadId } from '../../shared/types/padId'
 
 function App(): React.JSX.Element {
   const mixer = useAppStore((state) => state.mixer)
   const setCrossfader = useAppStore((state) => state.setCrossfader)
-  const [selectedPadId, setSelectedPadId] = useState<PadId | null>(null)
 
   useEffect(() => {
     initAudioEngine()
@@ -27,42 +26,46 @@ function App(): React.JSX.Element {
     initMidiConnection()
   }, [])
 
-  const handlePadClick = (padId: PadId): void => {
-    setSelectedPadId((current) => (current === padId ? null : padId))
-  }
-
-  const handleFileClick = (filePath: string): void => {
-    if (!selectedPadId) {
-      return
+  useEffect(() => {
+    // A note's onBlur (in Notes.tsx) already covers "edit a note, then focus something else" --
+    // this covers the one gap that leaves: editing a note and closing the app before anything
+    // else gets focused. Flushing both decks unconditionally is a cheap no-op when nothing
+    // changed (an ad hoc queue with no loadedPlaylistName is skipped inside flushQueueNotes).
+    const handleBeforeUnload = (): void => {
+      void flushQueueNotes(1)
+      void flushQueueNotes(2)
     }
-    void assignSampleToPad(selectedPadId, filePath)
-    setSelectedPadId(null)
-  }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [])
 
   return (
     <div className="flex h-full w-full gap-3 overflow-hidden p-3">
-      {/* Column 1: connection status, import, presets, playlists -- full height */}
+      {/* Column 1: connection status + save preset, presets, notes, playlists -- full height */}
       <div className="flex w-1/4 min-w-64 flex-col gap-3 overflow-hidden">
-        <ConnectionStatus />
-        <div className="flex-1 overflow-auto">
-          <SampleLibrary onFileClick={handleFileClick} />
+        <div className="flex flex-none items-center justify-between gap-2">
+          <ConnectionStatus />
+          <SavePresetButton />
         </div>
-        <div className="flex-2 overflow-auto">
+        <div className="flex-none">
           <PresetManager />
         </div>
-        <div className="flex-1 overflow-auto">
+        <div className="max-h-[80%] min-h-24 resize-y overflow-auto" style={{ height: '50vh' }}>
+          <Notes />
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">
           <PlaylistLibrary />
         </div>
       </div>
 
-      {/* Column 2: decks (alone in their row -- pad config is now inline within each deck's
-          own row, next to its extra pads), then a 2-row/4-col grid: PlaylistA (col 1, spans
-          both rows) | ControlA (col 2, row 1) | ControlB (col 3, row 1) | PlaylistB (col 4,
-          spans both rows), with the Crossfader beneath the controls (col 2-3, row 2) -- row 2
-          sized to just the crossfader's height so the controls above get the rest. */}
+      {/* Column 2: decks (each pad now assigns via click-to-browse directly, no more pad
+          selection/config panel), then a 2-row/4-col grid: PlaylistA (col 1, spans both rows)
+          | ControlA (col 2, row 1) | ControlB (col 3, row 1) | PlaylistB (col 4, spans both
+          rows), with the Crossfader beneath the controls (col 2-3, row 2) -- row 2 sized to
+          just the crossfader's height so the controls above get the rest. */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
         <div className="flex justify-center gap-3">
-          <PadGrid selectedPadId={selectedPadId} onPadClick={handlePadClick} />
+          <PadGrid />
         </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto_minmax(0,1fr)] grid-rows-[1fr_auto] gap-3">

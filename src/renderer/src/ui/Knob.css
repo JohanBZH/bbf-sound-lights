@@ -1,0 +1,82 @@
+.knob {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.knob[data-dragging='true'] {
+  cursor: grabbing;
+}
+
+.knob-indicator {
+  position: absolute;
+  inset: 0;
+}
+
+.knob-pointer {
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 2px;
+  height: 9px;
+  border-radius: 1px;
+  background-color: var(--color-text);
+  transform: translateX(-50%);
+}
+
+/* EQKnob's multi-color "heat" arc (blue -> green -> yellow -> red) -- unchanged from before
+   the Knob/EQKnob split, just renamed from --eq-knob-fill to the shared --knob-fill var. */
+.eq-knob {
+  background:
+    conic-gradient(
+      from -135deg,
+      transparent 0deg,
+      transparent var(--knob-fill),
+      rgba(20, 20, 24, 0.78) var(--knob-fill),
+      rgba(20, 20, 24, 0.78) 270deg,
+      transparent 270deg,
+      transparent 360deg
+    ),
+    conic-gradient(
+      from -135deg,
+      #3a86ff 0deg,
+      #2ecc71 90deg,
+      #ffbe0b 180deg,
+      #e63946 270deg,
+      transparent 270deg,
+      transparent 360deg
+    );
+}
+
+.eq-knob::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background-color: var(--color-background-mute);
+}
+
+/* Pad gain knob: a single-color arc in the deck's accent color instead of EQKnob's heat arc,
+   sized down to fit in a pad's corner. */
+.gain-knob {
+  background:
+    conic-gradient(
+      from -135deg,
+      var(--knob-arc-color, var(--color-primary)) 0deg,
+      var(--knob-arc-color, var(--color-primary)) var(--knob-fill),
+      transparent var(--knob-fill),
+      transparent 270deg,
+      transparent 360deg
+    );
+}
+
+.gain-knob::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background-color: var(--color-background-mute);
+}

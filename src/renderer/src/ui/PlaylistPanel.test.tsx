@@ -32,9 +32,17 @@ beforeEach(() => {
       focusIndex: null,
       playingIndex: null,
       playing: false,
-      repeatMode: 'off'
+      repeatMode: 'off',
+      loadedPlaylistName: null
     },
-    queue2: { tracks: [], focusIndex: null, playingIndex: null, playing: false, repeatMode: 'off' },
+    queue2: {
+      tracks: [],
+      focusIndex: null,
+      playingIndex: null,
+      playing: false,
+      repeatMode: 'off',
+      loadedPlaylistName: null
+    },
     trackDurations: { '/music/kick.wav': 65 },
     trackPositions: {}
   })
@@ -212,14 +220,13 @@ describe('PlaylistPanel', () => {
 
   it('confirms before overwriting an existing playlist name', async () => {
     listPlaylists.mockResolvedValue(['my-queue'])
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const user = userEvent.setup()
     render(<PlaylistPanel channel={1} />)
 
     await user.click(screen.getByRole('button', { name: /^save$/i }))
     await user.type(screen.getByRole('textbox'), 'my-queue{Enter}')
 
-    expect(confirmSpy).toHaveBeenCalled()
+    expect(await screen.findByText(/already exists/i)).toBeInTheDocument()
     expect(writePlaylist).not.toHaveBeenCalled()
   })
 
@@ -444,21 +451,22 @@ describe('PlaylistPanel', () => {
   })
 
   it('the Clear button confirms, then empties the queue when confirmed', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
     render(<PlaylistPanel channel={1} />)
 
     await user.click(screen.getByRole('button', { name: /clear playlist/i }))
+    expect(useAppStore.getState().queue1.tracks).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: /^clear$/i }))
 
     expect(useAppStore.getState().queue1.tracks).toEqual([])
   })
 
   it('the Clear button leaves the queue untouched if the confirmation is cancelled', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
     const user = userEvent.setup()
     render(<PlaylistPanel channel={1} />)
 
     await user.click(screen.getByRole('button', { name: /clear playlist/i }))
+    await user.click(screen.getByRole('button', { name: /cancel/i }))
 
     expect(useAppStore.getState().queue1.tracks).toHaveLength(2)
   })
@@ -476,7 +484,8 @@ describe('PlaylistPanel', () => {
         focusIndex: null,
         playingIndex: null,
         playing: false,
-        repeatMode: 'off'
+        repeatMode: 'off',
+        loadedPlaylistName: null
       }
     })
     render(<PlaylistPanel channel={1} />)

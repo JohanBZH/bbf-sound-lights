@@ -39,5 +39,17 @@ export default defineConfig(
       ...eslintPluginReactRefresh.configs.vite.rules
     }
   },
+  {
+    // shadcn/ui-generated primitives (via `npx shadcn add ...`) -- left as the CLI produces
+    // them so future `add`/upgrade re-runs stay a clean diff, rather than hand-polished to
+    // this app's stricter rules (explicit return types, one-component-per-file for fast
+    // refresh) the way the rest of the codebase is.
+    files: ['src/renderer/src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      '@typescript-eslint/explicit-function-return-type': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+      'react-refresh/only-export-components': 'off'
+    }
+  },
   eslintConfigPrettier
 )

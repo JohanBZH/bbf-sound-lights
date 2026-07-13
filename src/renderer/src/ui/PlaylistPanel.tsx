@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
+  FolderOpen,
   ListX,
   Pause,
   Play,
@@ -17,8 +18,10 @@ import { useAppStore } from '../store/appStore'
 import { seek } from '../audio/trackPlayer'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
+import { deckAccent } from '../lib/deckAccent'
 import { trackName } from '../lib/trackName'
 import SaveNameDialog from './SaveNameDialog'
+import ConfirmDialog from './ConfirmDialog'
 import type { Channel } from '../../../shared/types/midiEvents'
 import type { Playlist } from '../../../shared/types/playlist'
 import panelBg from '../assets/panel-bg.jpg'
@@ -52,6 +55,8 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const reorderQueueTrack = useAppStore((state) => state.reorderQueueTrack)
   const cycleRepeatMode = useAppStore((state) => state.cycleRepeatMode)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
+  const [overwriteName, setOverwriteName] = useState<string | null>(null)
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([])
 
@@ -67,6 +72,13 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const handleSort = (): void => {
     sortQueueTracksByName(channel, sortDirection)
     setSortDirection((direction) => (direction === 'asc' ? 'desc' : 'asc'))
+  }
+
+  const handleAddTrack = async (): Promise<void> => {
+    const filePaths = await window.api.showOpenAudioFileDialog()
+    for (const filePath of filePaths) {
+      addQueueTrack(channel, filePath)
+    }
   }
 
   // skipQueueTrack always clamps (never wraps), regardless of repeat mode -- repeat only
@@ -94,12 +106,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
 
   const handleClear = (): void => {
     if (queue.tracks.length === 0) return
-    const confirmed = window.confirm(
-      `Clear all ${queue.tracks.length} tracks from Playlist ${channel === 1 ? 'A' : 'B'}?`
-    )
-    if (confirmed) {
-      loadQueueTracks(channel, [])
-    }
+    setClearConfirmOpen(true)
   }
 
   const REPEAT_LABEL: Record<'off' | 'queue' | 'track', string> = {
@@ -135,26 +142,27 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
     }
   }
 
-  const handleSave = async (name: string): Promise<void> => {
-    const existingNames = await window.api.listPlaylists()
-    if (existingNames.includes(name)) {
-      const confirmed = window.confirm(`A playlist named "${name}" already exists. Overwrite it?`)
-      if (!confirmed) {
-        return
-      }
-    }
-
+  const writeAndClose = async (name: string): Promise<void> => {
     const playlist: Playlist = { tracks: queue.tracks }
     await window.api.writePlaylist(name, playlist)
     useAppStore.getState().refreshPlaylistLibrary()
     setDialogOpen(false)
   }
 
-  const accentTextClass = channel === 1 ? 'text-primary' : 'text-tertiary'
-  const accentOutlineClass =
-    channel === 1 ? 'border-primary/40 text-primary' : 'border-tertiary/40 text-tertiary'
-  const accentButtonClass =
-    channel === 1 ? 'bg-primary hover:bg-primary/90' : 'bg-tertiary hover:bg-tertiary/90'
+  const handleSave = async (name: string): Promise<void> => {
+    const existingNames = await window.api.listPlaylists()
+    if (existingNames.includes(name)) {
+      setOverwriteName(name)
+      return
+    }
+    await writeAndClose(name)
+  }
+
+  const {
+    textClass: accentTextClass,
+    outlineClass: accentOutlineClass,
+    buttonClass: accentButtonClass
+  } = deckAccent(channel)
 
   return (
     <div
@@ -179,6 +187,16 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
             </span>
           </span>
           <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className={accentOutlineClass}
+              aria-label="Add track"
+              onClick={() => void handleAddTrack()}
+            >
+              <FolderOpen />
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -356,7 +374,9 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
             <ListX />
           </Button>
           <span className="ml-1 min-w-22 text-xs tabular-nums text-text-muted">
-            {playingTrack ? `${formatDuration(position)} / ${formatDuration(duration)}` : '--:-- / --:--'}
+            {playingTrack
+              ? `${formatDuration(position)} / ${formatDuration(duration)}`
+              : '--:-- / --:--'}
           </span>
         </div>
 
@@ -364,6 +384,28 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           open={dialogOpen}
           onSave={(name) => void handleSave(name)}
           onCancel={() => setDialogOpen(false)}
+        />
+        <ConfirmDialog
+          open={clearConfirmOpen}
+          onOpenChange={setClearConfirmOpen}
+          title={`Clear all ${queue.tracks.length} tracks from Playlist ${channel === 1 ? 'A' : 'B'}?`}
+          confirmLabel="Clear"
+          destructive
+          onConfirm={() => {
+            loadQueueTracks(channel, [])
+            setClearConfirmOpen(false)
+          }}
+        />
+        <ConfirmDialog
+          open={overwriteName !== null}
+          onOpenChange={(open) => !open && setOverwriteName(null)}
+          title={`A playlist named "${overwriteName}" already exists. Overwrite it?`}
+          confirmLabel="Overwrite"
+          destructive
+          onConfirm={() => {
+            if (overwriteName) void writeAndClose(overwriteName)
+            setOverwriteName(null)
+          }}
         />
       </div>
     </div>

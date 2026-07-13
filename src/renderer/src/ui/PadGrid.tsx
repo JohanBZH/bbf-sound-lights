@@ -1,57 +1,64 @@
 import { useState } from 'react'
-import { extraPadIdsForDeck, type PadId } from '../../../shared/types/padId'
-import {
-  DECK_MODES,
-  DECK_MODE_BORDER_COLOR,
-  DECK_MODE_COLOR,
-  DECK_MODE_LABEL,
-  DECK_MODE_TEXT_COLOR,
-  padIdsForDeckMode,
-  type DeckMode
-} from '../../../shared/types/deckMode'
+import { extraPadIdsForDeck, getPadChannel, type PadId } from '../../../shared/types/padId'
+import { padIdsForDeckMode, type DeckMode } from '../../../shared/types/deckMode'
+import type { PlaybackMode } from '../../../shared/types/playbackMode'
 import { useAppStore } from '../store/appStore'
 import { assignSampleToPad } from './assignSampleToPad'
-import DeckModeTabs from './DeckModeTabs'
-import PadConfigPanel from './PadConfigPanel'
+import Knob from './Knob'
+import { deckAccent } from '../lib/deckAccent'
 import { cn } from '../lib/utils'
 import panelBg from '../assets/panel-bg.jpg'
+import { Zap, ToggleLeft, Repeat } from 'lucide-react'
 import './PadGrid.css'
 
-// AD-10: the LED has exactly 3 conditions (off/on/blinking). No playback data exists yet
-// (Story 1.7), so every pad is always 'off' here -- swap this constant for a real
-// per-pad computation once that data lands.
-type LedState = 'off' | 'on' | 'blinking'
-const CURRENT_LED_STATE: LedState = 'off'
+// The hardware's bank-switch button doesn't emit a trackable MIDI signal (confirmed via real
+// use), so switching pad banks from software is currently unusable -- the hardware always boots
+// into (and stays in) the 'loop' DeckMode bank, whose 4 pads are the real, only working
+// sample-holding pads today. Every deck is permanently locked to it below. The old multi-bank
+// UI (DeckModeTabs, the mode-color mapping, the "still playing in a hidden bank" indicator) is
+// kept commented out rather than deleted, for future hardware exploration:
+//
+//   import { DECK_MODES, DECK_MODE_BORDER_COLOR, DECK_MODE_COLOR, DECK_MODE_LABEL,
+//            DECK_MODE_TEXT_COLOR } from '../../../shared/types/deckMode'
+//   import DeckModeTabs from './DeckModeTabs'
+//   const activeMode = useAppStore((state) => (deckNumber === 1 ? state.deck1Mode : state.deck2Mode))
+//   const hiddenIndicators: (HiddenIndicator | null)[] = activePadIds.map((_, index) => {
+//     for (const mode of DECK_MODES) {
+//       if (mode === activeMode) continue
+//       const hiddenPadId = padIdsForDeckMode(deckNumber, mode)[index]
+//       if (hiddenPadId && pads[hiddenPadId].playing) return { mode }
+//     }
+//     return null
+//   })
+//   <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber === 1 ? 'A' : 'B'}</h2>
+//   <DeckModeTabs deckNumber={deckNumber} />
+//   {hiddenIndicator ? <span className={cn('hidden-indicator-dot', DECK_MODE_COLOR[hiddenIndicator.mode])} ... /> : null}
+const LOCKED_DECK_MODE: DeckMode = 'loop'
 
-// The "still playing in a hidden tab" reminder for one grid position: purely additive/decorative,
-// colored per the hidden mode it belongs to. Never affects the pad tile's own state rendering.
-export interface HiddenIndicator {
-  mode: DeckMode
-}
+const PLAYBACK_MODE_ICONS: { value: PlaybackMode; Icon: typeof Zap; label: string }[] = [
+  { value: 'one-shot-retrigger', Icon: Zap, label: 'One-shot / retrigger' },
+  { value: 'toggle-play-stop', Icon: ToggleLeft, label: 'Toggle play/stop' },
+  { value: 'loop', Icon: Repeat, label: 'Loop' }
+]
 
 interface PadProps {
   padId: PadId
   label: string
-  selected: boolean
-  onPadClick: (padId: PadId) => void
-  hiddenIndicator?: HiddenIndicator | null
   borderColorClass: string
   className?: string
 }
 
-function Pad({
-  padId,
-  label,
-  selected,
-  onPadClick,
-  hiddenIndicator,
-  borderColorClass,
-  className
-}: PadProps): React.JSX.Element {
-  const sampleName = useAppStore((state) => state.pads[padId].sampleName)
+function Pad({ padId, label, borderColorClass, className }: PadProps): React.JSX.Element {
+  const pad = useAppStore((state) => state.pads[padId])
   const renamePad = useAppStore((state) => state.renamePad)
+  const setPlaybackMode = useAppStore((state) => state.setPlaybackMode)
+  const setGainTrim = useAppStore((state) => state.setGainTrim)
   const [isEditing, setIsEditing] = useState(false)
   const [draftName, setDraftName] = useState('')
+
+  const channel = getPadChannel(padId)
+  const accent = deckAccent(channel)
+  const knobArcColor = channel === 1 ? 'var(--color-primary)' : 'var(--color-tertiary)'
 
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
@@ -76,16 +83,22 @@ function Pad({
     }
   }
 
+  const handleClick = async (): Promise<void> => {
+    const [filePath] = await window.api.showOpenAudioFileDialog()
+    if (filePath) {
+      await assignSampleToPad(padId, filePath)
+    }
+  }
+
   const startEditing = (event: React.MouseEvent): void => {
-    // Right-click (not double-click): a double-click's first click already selects the pad,
-    // which can resize/reflow the grid (e.g. opening PadConfigPanel) before the second click
-    // lands, making double-click unreliable. A single right-click has no such race.
+    // Right-click (not double-click): a double-click's first click already opens the file
+    // picker (see handleClick), which would race an immediate second click.
     event.preventDefault()
-    if (!sampleName) {
+    if (!pad.sampleName) {
       return
     }
     event.stopPropagation()
-    setDraftName(sampleName)
+    setDraftName(pad.sampleName)
     setIsEditing(true)
   }
 
@@ -104,19 +117,41 @@ function Pad({
     <div
       className={cn('pad', borderColorClass, className)}
       data-testid={`pad-${padId}`}
-      data-selected={selected}
-      onClick={() => onPadClick(padId)}
+      onClick={() => void handleClick()}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
-      {hiddenIndicator ? (
-        <span
-          className={cn('hidden-indicator-dot', DECK_MODE_COLOR[hiddenIndicator.mode])}
-          data-testid={`hidden-indicator-${padId}`}
-        />
-      ) : null}
-      <span className="pad-led" data-testid={`led-${padId}`} data-led-state={CURRENT_LED_STATE} />
-      <span className="pad-label">{label}</span>
+      <div className="pad-header">
+        <span className="pad-label">{label}</span>
+        <div className="pad-modes" onClick={(event) => event.stopPropagation()}>
+          {PLAYBACK_MODE_ICONS.map(({ value, Icon, label: modeLabel }) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={modeLabel}
+              aria-pressed={pad.playbackMode === value}
+              data-testid={`pad-${padId}-mode-${value}`}
+              className={cn(
+                'pad-mode-button',
+                pad.playbackMode === value ? accent.textClass : 'text-text-muted'
+              )}
+              onClick={() => setPlaybackMode(padId, value)}
+            >
+              <Icon size={14} />
+            </button>
+          ))}
+        </div>
+        <div onClick={(event) => event.stopPropagation()}>
+          <Knob
+            value={pad.gainTrim}
+            onChange={(value) => setGainTrim(padId, value)}
+            ariaLabel={`${label} gain trim`}
+            className="gain-knob"
+            size={20}
+            style={{ '--knob-arc-color': knobArcColor } as React.CSSProperties}
+          />
+        </div>
+      </div>
       {isEditing ? (
         <input
           className="pad-sample-name-input"
@@ -135,7 +170,7 @@ function Pad({
         />
       ) : (
         <span className="pad-sample-name" onContextMenu={startEditing}>
-          {sampleName ?? 'Empty'}
+          {pad.sampleName ?? 'Empty'}
         </span>
       )}
     </div>
@@ -146,11 +181,7 @@ const EXTRA_PAD_LABELS = ['-', '+', 'Sync']
 
 interface DeckPadsGridProps {
   deckNumber: 1 | 2
-  title: string
   activePadIds: PadId[]
-  selectedPadId: PadId | null
-  onPadClick: (padId: PadId) => void
-  hiddenIndicators: (HiddenIndicator | null)[]
   borderColorClass: string
 }
 
@@ -162,11 +193,7 @@ interface DeckPadsGridProps {
 // 2 for deck A (after 4 single-column cells fill row 1) or the end of row 2 for deck B.
 function DeckPadsGrid({
   deckNumber,
-  title,
   activePadIds,
-  selectedPadId,
-  onPadClick,
-  hiddenIndicators,
   borderColorClass
 }: DeckPadsGridProps): React.JSX.Element {
   const [minusPadId, plusPadId, syncPadId] = extraPadIdsForDeck(deckNumber)
@@ -177,28 +204,17 @@ function DeckPadsGrid({
       key={padId}
       padId={padId}
       label={label}
-      selected={padId === selectedPadId}
-      onPadClick={onPadClick}
       borderColorClass={borderColorClass}
       className={className}
     />
   )
 
   const numberedPad = (padId: PadId, index: number): React.JSX.Element => (
-    <Pad
-      key={padId}
-      padId={padId}
-      label={String(index + 1)}
-      selected={padId === selectedPadId}
-      onPadClick={onPadClick}
-      hiddenIndicator={hiddenIndicators[index] ?? null}
-      borderColorClass={borderColorClass}
-    />
+    <Pad key={padId} padId={padId} label={String(index + 1)} borderColorClass={borderColorClass} />
   )
 
   return (
     <div className="pad-group flex-1">
-      <h3>{title}</h3>
       <div className="deck-pads-grid">
         {deckNumber === 1 ? (
           <>
@@ -228,83 +244,40 @@ function DeckPadsGrid({
 
 interface DeckPanelProps {
   deckNumber: 1 | 2
-  selectedPadId: PadId | null
-  onPadClick: (padId: PadId) => void
 }
 
-function DeckPanel({ deckNumber, selectedPadId, onPadClick }: DeckPanelProps): React.JSX.Element {
-  const activeMode = useAppStore((state) => (deckNumber === 1 ? state.deck1Mode : state.deck2Mode))
-  const pads = useAppStore((state) => state.pads)
-
-  const activePadIds = padIdsForDeckMode(deckNumber, activeMode)
-  const hiddenIndicators: (HiddenIndicator | null)[] = activePadIds.map((_, index) => {
-    for (const mode of DECK_MODES) {
-      if (mode === activeMode) continue
-      const hiddenPadId = padIdsForDeckMode(deckNumber, mode)[index]
-      if (hiddenPadId && pads[hiddenPadId].playing) {
-        return { mode }
-      }
-    }
-    return null
-  })
-
-  const borderColorClass = DECK_MODE_BORDER_COLOR[activeMode]
-  // Pad config (channel/playback mode/gain trim) shows inline in this deck's own row, next to
-  // its extra pads -- only when the currently-selected pad actually belongs to this deck, so
-  // it never shows for the other deck's selection. The other pads share whatever width is
-  // left via flex, so they visibly shrink/grow as this column appears/disappears.
-  const showConfig = selectedPadId !== null && selectedPadId.startsWith(`deck${deckNumber}-`)
+function DeckPanel({ deckNumber }: DeckPanelProps): React.JSX.Element {
+  const activePadIds = padIdsForDeckMode(deckNumber, LOCKED_DECK_MODE)
+  const accent = deckAccent(deckNumber)
 
   return (
-    <section className={cn('deck-panel', `deck-panel-${deckNumber}`, borderColorClass)}>
+    <section className={cn('deck-panel', `deck-panel-${deckNumber}`, accent.borderClass)}>
       {/* Decorative only -- very low opacity so it never competes with pad-label readability,
-          sits behind all real content via z-10 on the wrapper below. The active mode is already
-          conveyed by the border/text colors above, so the panel background itself stays a
-          plain, fixed color (see .deck-panel in PadGrid.css) rather than tinted per mode. */}
+          sits behind all real content via z-10 on the wrapper below. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-[0.06]"
         style={{ backgroundImage: `url(${panelBg})` }}
       />
       <div className="relative z-10 flex flex-col gap-3 p-3">
-        <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber === 1 ? 'A' : 'B'}</h2>
-        <DeckModeTabs deckNumber={deckNumber} />
+        <h2 className={accent.textClass}>Deck {deckNumber === 1 ? 'A' : 'B'} - Loop</h2>
         <div className="flex gap-2">
-          {deckNumber === 1 && showConfig && (
-            <div className="w-44 shrink-0">
-              <PadConfigPanel padId={selectedPadId} />
-            </div>
-          )}
           <DeckPadsGrid
             deckNumber={deckNumber}
-            title={DECK_MODE_LABEL[activeMode]}
             activePadIds={activePadIds}
-            selectedPadId={selectedPadId}
-            onPadClick={onPadClick}
-            hiddenIndicators={hiddenIndicators}
-            borderColorClass={borderColorClass}
+            borderColorClass={accent.borderClass}
           />
-          {deckNumber === 2 && showConfig && (
-            <div className="w-44 shrink-0">
-              <PadConfigPanel padId={selectedPadId} />
-            </div>
-          )}
         </div>
       </div>
     </section>
   )
 }
 
-export interface PadGridProps {
-  selectedPadId: PadId | null
-  onPadClick: (padId: PadId) => void
-}
-
-export default function PadGrid({ selectedPadId, onPadClick }: PadGridProps): React.JSX.Element {
+export default function PadGrid(): React.JSX.Element {
   return (
     <div className="pad-grid">
-      <DeckPanel deckNumber={1} selectedPadId={selectedPadId} onPadClick={onPadClick} />
-      <DeckPanel deckNumber={2} selectedPadId={selectedPadId} onPadClick={onPadClick} />
+      <DeckPanel deckNumber={1} />
+      <DeckPanel deckNumber={2} />
     </div>
   )
 }

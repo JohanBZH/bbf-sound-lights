@@ -93,14 +93,16 @@ describe('trackPlayer', () => {
         focusIndex: null,
         playingIndex: null,
         playing: false,
-        repeatMode: 'off'
+        repeatMode: 'off',
+        loadedPlaylistName: null
       },
       queue2: {
         tracks: [],
         focusIndex: null,
         playingIndex: null,
         playing: false,
-        repeatMode: 'off'
+        repeatMode: 'off',
+        loadedPlaylistName: null
       },
       trackDurations: {},
       trackPositions: {}

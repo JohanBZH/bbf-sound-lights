@@ -1,210 +1,151 @@
 import { useEffect, useState } from 'react'
-import { Save, FolderOpen, Trash2, Pencil } from 'lucide-react'
+import { FolderOpen, Pencil, Trash2 } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
-import { buildPresetFromState } from '../presets/buildPresetFromState'
 import { applyPreset } from '../presets/applyPreset'
 import { Button } from '../components/ui/button'
-import { cn } from '../lib/utils'
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList
+} from '../components/ui/combobox'
+import SaveNameDialog from './SaveNameDialog'
+import ConfirmDialog from './ConfirmDialog'
 
 export default function PresetManager(): React.JSX.Element {
-  const pads = useAppStore((state) => state.pads)
-  const mixer = useAppStore((state) => state.mixer)
-  const [name, setName] = useState('')
+  const presetLibraryVersion = useAppStore((state) => state.presetLibraryVersion)
+  const refreshPresetLibrary = useAppStore((state) => state.refreshPresetLibrary)
   const [presetNames, setPresetNames] = useState<string[]>([])
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null)
-  const [editingPreset, setEditingPreset] = useState<string | null>(null)
-  const [draftName, setDraftName] = useState('')
-
-  const refreshPresetNames = async (): Promise<void> => {
-    const names = await window.api.listPresets()
-    setPresetNames(names)
-    setSelectedPreset((current) => (current && names.includes(current) ? current : null))
-  }
+  const [renameTarget, setRenameTarget] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const [missingFilePaths, setMissingFilePaths] = useState<string[] | null>(null)
 
   useEffect(() => {
     window.api.listPresets().then((names) => {
       setPresetNames(names)
+      setSelectedPreset((current) => (current && names.includes(current) ? current : null))
     })
-  }, [])
-
-  const handleSave = async (): Promise<void> => {
-    const trimmedName = name.trim()
-    if (!trimmedName) {
-      return
-    }
-
-    const existingNames = await window.api.listPresets()
-    if (existingNames.includes(trimmedName)) {
-      const confirmed = window.confirm(
-        `A preset named "${trimmedName}" already exists. Overwrite it?`
-      )
-      if (!confirmed) {
-        return
-      }
-    }
-
-    const preset = buildPresetFromState(pads, mixer)
-    await window.api.writePreset(trimmedName, preset)
-    await refreshPresetNames()
-  }
+  }, [presetLibraryVersion])
 
   const handleLoad = async (): Promise<void> => {
     if (!selectedPreset) {
       return
     }
-
     const preset = await window.api.readPreset(selectedPreset)
     if (!preset) {
       return
     }
-
-    const missingFilePaths = await applyPreset(preset)
-    if (missingFilePaths.length > 0) {
-      window.alert(
-        `Some samples could not be found and were not loaded:\n${missingFilePaths.join('\n')}`
-      )
+    const missing = await applyPreset(preset)
+    if (missing.length > 0) {
+      setMissingFilePaths(missing)
     }
   }
 
   const handleDelete = async (): Promise<void> => {
-    if (!selectedPreset) {
+    if (!deleteTarget) {
       return
     }
-    await deletePresetByName(selectedPreset)
+    await window.api.deletePreset(deleteTarget)
+    setDeleteTarget(null)
+    refreshPresetLibrary()
   }
 
-  const deletePresetByName = async (presetName: string): Promise<void> => {
-    const confirmed = window.confirm(`Delete the preset "${presetName}"? This can't be undone.`)
-    if (!confirmed) {
+  const handleRename = async (newName: string): Promise<void> => {
+    if (!renameTarget) {
       return
     }
-
-    await window.api.deletePreset(presetName)
-    await refreshPresetNames()
-  }
-
-  const startEditing = (presetName: string): void => {
-    setEditingPreset(presetName)
-    setDraftName(presetName)
-  }
-
-  const commitRename = async (oldName: string): Promise<void> => {
-    const trimmed = draftName.trim()
-    setEditingPreset(null)
-    if (!trimmed || trimmed === oldName) {
+    setRenameTarget(null)
+    if (newName === renameTarget) {
       return
     }
-
-    const preset = await window.api.readPreset(oldName)
+    const preset = await window.api.readPreset(renameTarget)
     if (!preset) {
       return
     }
-    await window.api.writePreset(trimmed, preset)
-    await window.api.deletePreset(oldName)
-    await refreshPresetNames()
+    await window.api.writePreset(newName, preset)
+    await window.api.deletePreset(renameTarget)
+    setSelectedPreset(newName)
+    refreshPresetLibrary()
   }
 
   return (
-    <div className="preset-manager flex h-full w-full flex-col gap-3 overflow-hidden rounded-lg border border-white/10 bg-background-soft p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="text"
-          aria-label="Preset name"
-          placeholder="Preset name…"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          className="flex-1 rounded-md border border-white/15 bg-transparent px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+    <div
+      className="preset-manager flex w-full items-center gap-2 rounded-lg border border-white/10 bg-background-soft p-2"
+      data-testid="preset-manager"
+    >
+      <Combobox items={presetNames} value={selectedPreset} onValueChange={setSelectedPreset}>
+        <ComboboxInput
+          className="flex-1"
+          placeholder={presetNames.length === 0 ? 'No saved presets yet' : 'Select a preset…'}
         />
-        <Button type="button" onClick={() => void handleSave()}>
-          <Save />
-          Save Preset
-        </Button>
-      </div>
+        <ComboboxContent>
+          <ComboboxEmpty>No matching presets</ComboboxEmpty>
+          <ComboboxList>
+            {(name: string) => (
+              <ComboboxItem key={name} value={name}>
+                {name}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
 
-      <div className="flex-1 overflow-auto">
-        {presetNames.length === 0 ? (
-          <p className="text-sm text-text-muted">No saved presets yet</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {presetNames.map((presetName) => (
-              <li
-                key={presetName}
-                data-testid={`preset-row-${presetName}`}
-                onClick={() => setSelectedPreset(presetName)}
-                className={cn(
-                  'flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-sm hover:bg-white/10',
-                  selectedPreset === presetName && 'bg-white/10 ring-1 ring-primary/50'
-                )}
-              >
-                {editingPreset === presetName ? (
-                  <input
-                    autoFocus
-                    value={draftName}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={(event) => setDraftName(event.target.value)}
-                    onBlur={() => void commitRename(presetName)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        void commitRename(presetName)
-                      } else if (event.key === 'Escape') {
-                        setEditingPreset(null)
-                      }
-                    }}
-                    className="flex-1 rounded border border-white/15 bg-transparent px-1 text-sm outline-none"
-                  />
-                ) : (
-                  <span className="flex-1">{presetName}</span>
-                )}
-                <button
-                  type="button"
-                  aria-label={`Edit ${presetName}`}
-                  data-testid={`preset-row-${presetName}-edit`}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    startEditing(presetName)
-                  }}
-                  className="text-text-muted hover:text-text"
-                >
-                  <Pencil className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete ${presetName}`}
-                  data-testid={`preset-row-${presetName}-delete`}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    void deletePresetByName(presetName)
-                  }}
-                  className="text-text-muted hover:text-text"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        size="icon"
+        aria-label="Load preset"
+        disabled={!selectedPreset}
+        onClick={() => void handleLoad()}
+      >
+        <FolderOpen />
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label="Rename preset"
+        disabled={!selectedPreset}
+        onClick={() => setRenameTarget(selectedPreset)}
+      >
+        <Pencil />
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label="Delete preset"
+        disabled={!selectedPreset}
+        onClick={() => setDeleteTarget(selectedPreset)}
+      >
+        <Trash2 />
+      </Button>
 
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={!selectedPreset}
-          onClick={() => void handleLoad()}
-        >
-          <FolderOpen />
-          Load Preset
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!selectedPreset}
-          onClick={() => void handleDelete()}
-        >
-          <Trash2 />
-          Delete Preset
-        </Button>
-      </div>
+      <SaveNameDialog
+        open={renameTarget !== null}
+        onSave={(name) => void handleRename(name)}
+        onCancel={() => setRenameTarget(null)}
+      />
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={`Delete the preset "${deleteTarget}"?`}
+        description="This can't be undone."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => void handleDelete()}
+      />
+      <ConfirmDialog
+        open={missingFilePaths !== null}
+        onOpenChange={(open) => !open && setMissingFilePaths(null)}
+        title="Some samples could not be found and were not loaded"
+        description={missingFilePaths?.join('\n')}
+        alertOnly
+        onConfirm={() => setMissingFilePaths(null)}
+      />
     </div>
   )
 }

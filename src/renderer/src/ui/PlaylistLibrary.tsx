@@ -2,7 +2,17 @@ import { useEffect, useState } from 'react'
 import { FolderOpen, Pencil, Trash2 } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import { Button } from '../components/ui/button'
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList
+} from '../components/ui/command'
 import { cn } from '../lib/utils'
+import { deckAccent } from '../lib/deckAccent'
+import SaveNameDialog from './SaveNameDialog'
+import ConfirmDialog from './ConfirmDialog'
 import type { Channel } from '../../../shared/types/midiEvents'
 
 export default function PlaylistLibrary(): React.JSX.Element {
@@ -10,8 +20,8 @@ export default function PlaylistLibrary(): React.JSX.Element {
   const playlistLibraryVersion = useAppStore((state) => state.playlistLibraryVersion)
   const [playlistNames, setPlaylistNames] = useState<string[]>([])
   const [selectedPlaylist, setSelectedPlaylist] = useState<string | null>(null)
-  const [editingPlaylist, setEditingPlaylist] = useState<string | null>(null)
-  const [draftName, setDraftName] = useState('')
+  const [renameTarget, setRenameTarget] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
 
   const refreshPlaylistNames = async (): Promise<void> => {
     const names = await window.api.listPlaylists()
@@ -37,111 +47,90 @@ export default function PlaylistLibrary(): React.JSX.Element {
 
     loadQueueTracks(
       channel,
-      playlist.tracks.map((track) => ({ filePath: track.filePath }))
+      playlist.tracks.map((track) => ({ filePath: track.filePath, note: track.note })),
+      selectedPlaylist
     )
   }
 
-  const deletePlaylistByName = async (playlistName: string): Promise<void> => {
-    const confirmed = window.confirm(`Delete the playlist "${playlistName}"? This can't be undone.`)
-    if (!confirmed) {
+  const handleDelete = async (): Promise<void> => {
+    if (!deleteTarget) {
       return
     }
-
-    await window.api.deletePlaylist(playlistName)
+    await window.api.deletePlaylist(deleteTarget)
+    setDeleteTarget(null)
     await refreshPlaylistNames()
   }
 
-  const startEditing = (playlistName: string): void => {
-    setEditingPlaylist(playlistName)
-    setDraftName(playlistName)
-  }
-
-  const commitRename = async (oldName: string): Promise<void> => {
-    const trimmed = draftName.trim()
-    setEditingPlaylist(null)
-    if (!trimmed || trimmed === oldName) {
+  const handleRename = async (newName: string): Promise<void> => {
+    if (!renameTarget) {
+      return
+    }
+    setRenameTarget(null)
+    if (newName === renameTarget) {
       return
     }
 
-    const playlist = await window.api.readPlaylist(oldName)
+    const playlist = await window.api.readPlaylist(renameTarget)
     if (!playlist) {
       return
     }
-    await window.api.writePlaylist(trimmed, playlist)
-    await window.api.deletePlaylist(oldName)
+    await window.api.writePlaylist(newName, playlist)
+    await window.api.deletePlaylist(renameTarget)
+    setSelectedPlaylist(newName)
     await refreshPlaylistNames()
   }
 
   return (
     <div className="playlist-library flex h-full w-full flex-col gap-3 overflow-hidden rounded-lg border border-white/10 bg-background-soft p-3">
-      <div className="flex-1 overflow-auto">
-        {playlistNames.length === 0 ? (
-          <p className="text-sm text-text-muted">No saved playlists yet</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {playlistNames.map((playlistName) => (
-              <li
-                key={playlistName}
-                data-testid={`playlist-row-${playlistName}`}
-                onClick={() => setSelectedPlaylist(playlistName)}
-                className={cn(
-                  'flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1 text-sm hover:bg-white/10',
-                  selectedPlaylist === playlistName && 'bg-white/10 ring-1 ring-primary/50'
-                )}
+      <Command className="flex-1 overflow-hidden bg-transparent text-inherit">
+        <CommandInput placeholder="Search playlists…" />
+        <CommandList className="max-h-none flex-1 overflow-y-auto">
+          <CommandEmpty>No saved playlists yet</CommandEmpty>
+          {playlistNames.map((playlistName) => (
+            <CommandItem
+              key={playlistName}
+              value={playlistName}
+              data-testid={`playlist-row-${playlistName}`}
+              onSelect={() => setSelectedPlaylist(playlistName)}
+              className={cn(
+                'justify-between',
+                selectedPlaylist === playlistName && 'bg-white/10 ring-1 ring-primary/50'
+              )}
+            >
+              <span className="flex-1 truncate">{playlistName}</span>
+              <button
+                type="button"
+                aria-label={`Edit ${playlistName}`}
+                data-testid={`playlist-row-${playlistName}-edit`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setRenameTarget(playlistName)
+                }}
+                className="text-text-muted hover:text-text"
               >
-                {editingPlaylist === playlistName ? (
-                  <input
-                    autoFocus
-                    value={draftName}
-                    onClick={(event) => event.stopPropagation()}
-                    onChange={(event) => setDraftName(event.target.value)}
-                    onBlur={() => void commitRename(playlistName)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        void commitRename(playlistName)
-                      } else if (event.key === 'Escape') {
-                        setEditingPlaylist(null)
-                      }
-                    }}
-                    className="flex-1 rounded border border-white/15 bg-transparent px-1 text-sm outline-none"
-                  />
-                ) : (
-                  <span className="flex-1">{playlistName}</span>
-                )}
-                <button
-                  type="button"
-                  aria-label={`Edit ${playlistName}`}
-                  data-testid={`playlist-row-${playlistName}-edit`}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    startEditing(playlistName)
-                  }}
-                  className="text-text-muted hover:text-text"
-                >
-                  <Pencil className="size-3.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete ${playlistName}`}
-                  data-testid={`playlist-row-${playlistName}-delete`}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    void deletePlaylistByName(playlistName)
-                  }}
-                  className="text-text-muted hover:text-text"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                <Pencil className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete ${playlistName}`}
+                data-testid={`playlist-row-${playlistName}-delete`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setDeleteTarget(playlistName)
+                }}
+                className="text-text-muted hover:text-text"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </CommandItem>
+          ))}
+        </CommandList>
+      </Command>
 
       <div className="flex items-center gap-2">
         <Button
           type="button"
-          variant="secondary"
+          className={cn('flex-1', deckAccent(1).buttonClass)}
           disabled={!selectedPlaylist}
           onClick={() => void handleLoad(1)}
         >
@@ -150,7 +139,7 @@ export default function PlaylistLibrary(): React.JSX.Element {
         </Button>
         <Button
           type="button"
-          variant="secondary"
+          className={cn('flex-1', deckAccent(2).buttonClass)}
           disabled={!selectedPlaylist}
           onClick={() => void handleLoad(2)}
         >
@@ -158,6 +147,21 @@ export default function PlaylistLibrary(): React.JSX.Element {
           Load into Deck B
         </Button>
       </div>
+
+      <SaveNameDialog
+        open={renameTarget !== null}
+        onSave={(name) => void handleRename(name)}
+        onCancel={() => setRenameTarget(null)}
+      />
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title={`Delete the playlist "${deleteTarget}"?`}
+        description="This can't be undone."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => void handleDelete()}
+      />
     </div>
   )
 }

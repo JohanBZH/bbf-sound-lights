@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom/vitest'
 import { act } from 'react'
@@ -15,51 +15,36 @@ vi.mock('./assignSampleToPad', () => ({
   assignSampleToPad: (padId: string, filePath: string) => assignSampleToPadMock(padId, filePath)
 }))
 
-const deck1SamplerPads = padIdsForDeckMode(1, 'sampler')
-const deck2SamplerPads = padIdsForDeckMode(2, 'sampler')
-const visiblePadsByDefault = [...deck1SamplerPads, ...deck2SamplerPads]
+const showOpenAudioFileDialogMock = vi.fn<() => Promise<string[]>>(() => Promise.resolve([]))
+
+const deck1LoopPads = padIdsForDeckMode(1, 'loop')
+const deck2LoopPads = padIdsForDeckMode(2, 'loop')
+const visiblePads = [...deck1LoopPads, ...deck2LoopPads]
 
 afterEach(cleanup)
 
 beforeEach(() => {
   assignSampleToPadMock.mockClear()
-  useAppStore.getState().setDeckMode(1, 'sampler')
-  useAppStore.getState().setDeckMode(2, 'sampler')
+  showOpenAudioFileDialogMock.mockClear()
+  showOpenAudioFileDialogMock.mockResolvedValue([])
+  Object.defineProperty(window, 'api', {
+    configurable: true,
+    value: { showOpenAudioFileDialog: showOpenAudioFileDialogMock, getPathForFile: vi.fn() }
+  })
 })
 
 describe('PadGrid', () => {
-  it('shows no pad config panel when nothing is selected', () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+  it('renders exactly the 8 (locked) mode pads plus 6 always-visible extra pads (14 total)', () => {
+    render(<PadGrid />)
 
-    expect(screen.queryByText(/channel 1/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/channel 2/i)).not.toBeInTheDocument()
-  })
-
-  it('selecting a deck1 pad shows its config panel inline in deck 1, not deck 2', () => {
-    render(<PadGrid selectedPadId="deck1-sampler-1" onPadClick={vi.fn()} />)
-
-    expect(screen.getByText(/channel 1/i)).toBeInTheDocument()
-    expect(screen.queryByText(/channel 2/i)).not.toBeInTheDocument()
-  })
-
-  it('selecting a deck2 pad shows its config panel inline in deck 2, not deck 1', () => {
-    render(<PadGrid selectedPadId="deck2-sampler-1" onPadClick={vi.fn()} />)
-
-    expect(screen.getByText(/channel 2/i)).toBeInTheDocument()
-    expect(screen.queryByText(/channel 1/i)).not.toBeInTheDocument()
-  })
-
-  it('renders exactly the 8 mode pads plus 6 always-visible extra pads (14 total)', () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-    for (const padId of visiblePadsByDefault) {
+    for (const padId of visiblePads) {
       expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
     }
-    expect(screen.getAllByTestId(/^pad-/)).toHaveLength(14)
+    expect(screen.getAllByTestId(/^pad-(?!.*-mode-).+$/)).toHaveLength(14)
   })
 
   it('lays out deck A as one 4-column grid: -,+,1,2 then Sync(span 2),3,4', () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    render(<PadGrid />)
 
     const grid = screen.getByTestId('pad-deck1-extra-1').closest('.deck-pads-grid') as HTMLElement
     const cells = Array.from(grid.children)
@@ -68,144 +53,106 @@ describe('PadGrid', () => {
     expect(testIds).toEqual([
       'pad-deck1-extra-1',
       'pad-deck1-extra-2',
-      'pad-deck1-sampler-1',
-      'pad-deck1-sampler-2',
+      'pad-deck1-loop-in',
+      'pad-deck1-reloop-exit',
       'pad-deck1-extra-3',
-      'pad-deck1-sampler-3',
-      'pad-deck1-sampler-4'
+      'pad-deck1-loop-out',
+      'pad-deck1-loop-halve'
     ])
     expect(screen.getByTestId('pad-deck1-extra-3')).toHaveClass('col-span-2')
   })
 
   it('lays out deck B as one 4-column grid: 1,2,-,+ then 3,4,Sync(span 2)', () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    render(<PadGrid />)
 
     const grid = screen.getByTestId('pad-deck2-extra-1').closest('.deck-pads-grid') as HTMLElement
     const cells = Array.from(grid.children)
     const testIds = cells.map((cell) => cell.getAttribute('data-testid'))
 
     expect(testIds).toEqual([
-      'pad-deck2-sampler-1',
-      'pad-deck2-sampler-2',
+      'pad-deck2-loop-in',
+      'pad-deck2-reloop-exit',
       'pad-deck2-extra-1',
       'pad-deck2-extra-2',
-      'pad-deck2-sampler-3',
-      'pad-deck2-sampler-4',
+      'pad-deck2-loop-out',
+      'pad-deck2-loop-halve',
       'pad-deck2-extra-3'
     ])
     expect(screen.getByTestId('pad-deck2-extra-3')).toHaveClass('col-span-2')
   })
 
-  it('does not render pads from a deck hidden (non-active) groups', () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+  it('does not render pads from any other (locked-out) bank', () => {
+    render(<PadGrid />)
 
-    expect(screen.queryByTestId('pad-deck1-loop-in')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('pad-deck1-sampler-1')).not.toBeInTheDocument()
     expect(screen.queryByTestId('pad-deck1-hotcue-1-activate')).not.toBeInTheDocument()
     expect(screen.queryByTestId('pad-deck1-effect-1')).not.toBeInTheDocument()
   })
 
-  it('labels every pad by its position (1-4) rather than a descriptive name, regardless of mode', async () => {
-    const user = userEvent.setup()
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+  it('labels every numbered pad by its position (1-4)', () => {
+    render(<PadGrid />)
 
-    for (const padId of deck1SamplerPads) {
-      const index = deck1SamplerPads.indexOf(padId)
-      expect(screen.getByTestId(`pad-${padId}`)).toHaveTextContent(String(index + 1))
-    }
-
-    await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
-    const deck1LoopPads = padIdsForDeckMode(1, 'loop')
     deck1LoopPads.forEach((padId, index) => {
       expect(screen.getByTestId(`pad-${padId}`)).toHaveTextContent(String(index + 1))
     })
   })
 
-  it('renders 3 extra always-visible pads per deck, labeled -/+/Sync, regardless of the active mode tab', async () => {
-    const user = userEvent.setup()
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+  it('renders 3 extra always-visible pads per deck, labeled -/+/Sync', () => {
+    render(<PadGrid />)
 
-    for (const padId of ['deck1-extra-1', 'deck1-extra-2', 'deck1-extra-3']) {
-      expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
-    }
     expect(screen.getByTestId('pad-deck1-extra-1')).toHaveTextContent('-')
     expect(screen.getByTestId('pad-deck1-extra-2')).toHaveTextContent('+')
     expect(screen.getByTestId('pad-deck1-extra-3')).toHaveTextContent('Sync')
+  })
 
-    await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
+  it('shows the deck title suffixed with "- Loop" for both decks', () => {
+    render(<PadGrid />)
 
-    for (const padId of ['deck1-extra-1', 'deck1-extra-2', 'deck1-extra-3']) {
-      expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
+    expect(screen.getByText('Deck A - Loop')).toBeInTheDocument()
+    expect(screen.getByText('Deck B - Loop')).toBeInTheDocument()
+  })
+
+  it('every visible pad shows the "Empty" placeholder when unassigned', () => {
+    render(<PadGrid />)
+
+    for (const padId of visiblePads) {
+      expect(screen.getByTestId(`pad-${padId}`)).toHaveTextContent('Empty')
     }
-  })
-
-  it('extra pads are fully functional pads: selectable and sample-assignable like positions 1-4', async () => {
-    const onPadClick = vi.fn()
-    const user = userEvent.setup()
-    render(<PadGrid selectedPadId="deck1-extra-2" onPadClick={onPadClick} />)
-
-    expect(screen.getByTestId('pad-deck1-extra-2')).toHaveAttribute('data-selected', 'true')
-
-    await user.click(screen.getByTestId('pad-deck1-extra-1'))
-    expect(onPadClick).toHaveBeenCalledWith('deck1-extra-1')
-  })
-
-  it('every visible pad shows the "Empty" placeholder (no sample-assignment data exists yet)', () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-    for (const padId of visiblePadsByDefault) {
-      const cell = screen.getByTestId(`pad-${padId}`)
-      expect(cell).toHaveTextContent('Empty')
-    }
-  })
-
-  it('every visible LED indicator is off (no sample assigned to any pad yet)', () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-    for (const padId of visiblePadsByDefault) {
-      const led = screen.getByTestId(`led-${padId}`)
-      expect(led).toHaveAttribute('data-led-state', 'off')
-    }
-  })
-
-  it("re-renders without crashing after a store update to a pad's pressed state", () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-    act(() => {
-      useAppStore.getState().padPressed('deck1-sampler-1')
-    })
-
-    expect(screen.getAllByTestId(/^pad-/)).toHaveLength(14)
   })
 
   it('shows the assigned sample name instead of "Empty" once assigned', () => {
     act(() => {
-      useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+      useAppStore.getState().assignSample('deck1-loop-in', '/music/kick.wav', 'kick')
     })
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    render(<PadGrid />)
 
-    expect(screen.getByTestId('pad-deck1-sampler-1')).toHaveTextContent('kick')
+    expect(screen.getByTestId('pad-deck1-loop-in')).toHaveTextContent('kick')
   })
 
-  it('calls onPadClick with the pad id when a pad is clicked', async () => {
-    const onPadClick = vi.fn()
+  it('clicking a pad opens the OS file picker and assigns the chosen file to that pad', async () => {
+    showOpenAudioFileDialogMock.mockResolvedValue(['/music/kick.wav'])
     const user = userEvent.setup()
-    render(<PadGrid selectedPadId={null} onPadClick={onPadClick} />)
+    render(<PadGrid />)
 
-    await user.click(screen.getByTestId('pad-deck1-sampler-1'))
+    await user.click(screen.getByTestId('pad-deck1-loop-in'))
 
-    expect(onPadClick).toHaveBeenCalledWith('deck1-sampler-1')
+    expect(showOpenAudioFileDialogMock).toHaveBeenCalled()
+    expect(assignSampleToPadMock).toHaveBeenCalledWith('deck1-loop-in', '/music/kick.wav')
   })
 
-  it('marks the selected pad distinctly from unselected pads', () => {
-    render(<PadGrid selectedPadId="deck1-sampler-1" onPadClick={vi.fn()} />)
+  it('clicking a pad does nothing further if the file picker is cancelled (empty selection)', async () => {
+    showOpenAudioFileDialogMock.mockResolvedValue([])
+    const user = userEvent.setup()
+    render(<PadGrid />)
 
-    expect(screen.getByTestId('pad-deck1-sampler-1')).toHaveAttribute('data-selected', 'true')
-    expect(screen.getByTestId('pad-deck1-sampler-2')).toHaveAttribute('data-selected', 'false')
+    await user.click(screen.getByTestId('pad-deck1-loop-in'))
+
+    expect(assignSampleToPadMock).not.toHaveBeenCalled()
   })
 
-  it('assigns a sample when a file path is dropped onto a pad', async () => {
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-    const pad = screen.getByTestId('pad-deck1-sampler-1')
+  it('assigns a sample when a file path is dropped onto a pad (drag-and-drop still works)', async () => {
+    render(<PadGrid />)
+    const pad = screen.getByTestId('pad-deck1-loop-in')
 
     const dataTransfer = { getData: () => '/music/kick.wav' }
     await act(async () => {
@@ -214,17 +161,17 @@ describe('PadGrid', () => {
       )
     })
 
-    expect(assignSampleToPadMock).toHaveBeenCalledWith('deck1-sampler-1', '/music/kick.wav')
+    expect(assignSampleToPadMock).toHaveBeenCalledWith('deck1-loop-in', '/music/kick.wav')
   })
 
   it('assigns a sample when a real OS file is dropped onto a pad', async () => {
     const getPathForFile = vi.fn(() => '/music/dropped-from-os.wav')
     Object.defineProperty(window, 'api', {
       configurable: true,
-      value: { getPathForFile }
+      value: { showOpenAudioFileDialog: showOpenAudioFileDialogMock, getPathForFile }
     })
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-    const pad = screen.getByTestId('pad-deck1-sampler-1')
+    render(<PadGrid />)
+    const pad = screen.getByTestId('pad-deck1-loop-in')
 
     const fakeFile = {} as File
     const dataTransfer = { getData: () => '', files: [fakeFile] }
@@ -236,39 +183,17 @@ describe('PadGrid', () => {
 
     expect(getPathForFile).toHaveBeenCalledWith(fakeFile)
     expect(assignSampleToPadMock).toHaveBeenCalledWith(
-      'deck1-sampler-1',
+      'deck1-loop-in',
       '/music/dropped-from-os.wav'
     )
   })
 
-  it('uses only the first file when multiple OS files are dropped onto one pad', async () => {
-    const getPathForFile = vi.fn((file: File) => (file as unknown as { name: string }).name)
-    Object.defineProperty(window, 'api', {
-      configurable: true,
-      value: { getPathForFile }
-    })
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-    const pad = screen.getByTestId('pad-deck1-sampler-2')
-
-    const fileA = { name: '/music/a.wav' } as unknown as File
-    const fileB = { name: '/music/b.wav' } as unknown as File
-    const dataTransfer = { getData: () => '', files: [fileA, fileB] }
-    await act(async () => {
-      pad.dispatchEvent(
-        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
-      )
-    })
-
-    expect(assignSampleToPadMock).toHaveBeenCalledWith('deck1-sampler-2', '/music/a.wav')
-    expect(assignSampleToPadMock).not.toHaveBeenCalledWith('deck1-sampler-2', '/music/b.wav')
-  })
-
   it("right-clicking an assigned pad's sample name shows an editable input", async () => {
     act(() => {
-      useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+      useAppStore.getState().assignSample('deck1-loop-in', '/music/kick.wav', 'kick')
     })
     const user = userEvent.setup()
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    render(<PadGrid />)
 
     await user.pointer({ keys: '[MouseRight]', target: screen.getByText('kick') })
 
@@ -277,242 +202,124 @@ describe('PadGrid', () => {
 
   it('committing an edited name (Enter) calls renamePad and exits edit mode', async () => {
     act(() => {
-      useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+      useAppStore.getState().assignSample('deck1-loop-in', '/music/kick.wav', 'kick')
     })
     const user = userEvent.setup()
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    render(<PadGrid />)
 
     await user.pointer({ keys: '[MouseRight]', target: screen.getByText('kick') })
     const input = screen.getByDisplayValue('kick')
     await user.clear(input)
     await user.type(input, 'my kick{Enter}')
 
-    expect(useAppStore.getState().pads['deck1-sampler-1'].sampleName).toBe('my kick')
+    expect(useAppStore.getState().pads['deck1-loop-in'].sampleName).toBe('my kick')
     expect(screen.queryByDisplayValue('my kick')).not.toBeInTheDocument()
     expect(screen.getByText('my kick')).toBeInTheDocument()
   })
 
   it('pressing Escape cancels the edit without committing', async () => {
     act(() => {
-      useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+      useAppStore.getState().assignSample('deck1-loop-in', '/music/kick.wav', 'kick')
     })
     const user = userEvent.setup()
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    render(<PadGrid />)
 
     await user.pointer({ keys: '[MouseRight]', target: screen.getByText('kick') })
     const input = screen.getByDisplayValue('kick')
     await user.clear(input)
     await user.type(input, 'discard me{Escape}')
 
-    expect(useAppStore.getState().pads['deck1-sampler-1'].sampleName).toBe('kick')
+    expect(useAppStore.getState().pads['deck1-loop-in'].sampleName).toBe('kick')
     expect(screen.getByText('kick')).toBeInTheDocument()
   })
 
   it('right-clicking an unassigned ("Empty") pad does not enter edit mode', async () => {
     const user = userEvent.setup()
-    render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    render(<PadGrid />)
 
     await user.pointer({
       keys: '[MouseRight]',
-      target: screen.getByTestId('pad-deck1-sampler-2')
+      target: screen.getByTestId('pad-deck1-reloop-exit')
     })
 
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
-  describe('deck mode tabs', () => {
-    it('clicking a tab switches that deck visible pad group', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
-
-      for (const padId of padIdsForDeckMode(1, 'loop')) {
-        expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
-      }
-      expect(screen.queryByTestId('pad-deck1-sampler-1')).not.toBeInTheDocument()
-    })
-
-    it('switching deck 1 tab does not affect deck 2 visible group', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-effect'))
-
-      for (const padId of deck2SamplerPads) {
-        expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
-      }
-    })
-
-    it('each deck tabs can be switched independently', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-hotcue'))
-      await user.click(screen.getByTestId('deck-2-mode-tab-effect'))
-
-      for (const padId of padIdsForDeckMode(1, 'hotcue')) {
-        expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
-      }
-      for (const padId of padIdsForDeckMode(2, 'effect')) {
-        expect(screen.getByTestId(`pad-${padId}`)).toBeInTheDocument()
-      }
-    })
-  })
-
-  describe('deck panel border follows the active mode tab', () => {
-    it('defaults to the sampler mode border color', () => {
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+  describe('deck panel border follows the deck accent color', () => {
+    it('deck 1 is orange/primary, deck 2 is purple/tertiary', () => {
+      render(<PadGrid />)
 
       expect(document.querySelector('.deck-panel-1')).toHaveClass('border-primary')
+      expect(document.querySelector('.deck-panel-2')).toHaveClass('border-tertiary')
     })
 
-    it('switching a deck tab updates that deck border color to match', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+    it('every pad tile in a deck also gets that deck accent border color', () => {
+      render(<PadGrid />)
 
-      await user.click(screen.getByTestId('deck-1-mode-tab-effect'))
-
-      expect(document.querySelector('.deck-panel-1')).toHaveClass('border-quaternary')
-      expect(document.querySelector('.deck-panel-1')).not.toHaveClass('border-primary')
-    })
-
-    it('switching deck 1 does not change deck 2 border color', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-hotcue'))
-
-      expect(document.querySelector('.deck-panel-1')).toHaveClass('border-tertiary')
-      expect(document.querySelector('.deck-panel-2')).toHaveClass('border-primary')
-    })
-
-    it('every pad tile in the deck also gets the active mode border color, not just the panel', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-effect'))
-
-      for (const padId of padIdsForDeckMode(1, 'effect')) {
-        expect(screen.getByTestId(`pad-${padId}`)).toHaveClass('border-quaternary')
+      for (const padId of deck1LoopPads) {
+        expect(screen.getByTestId(`pad-${padId}`)).toHaveClass('border-primary')
       }
-    })
-
-    it('switching a pad tile mode updates its border away from the previous mode color', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
-
-      for (const padId of padIdsForDeckMode(1, 'loop')) {
-        expect(screen.getByTestId(`pad-${padId}`)).toHaveClass('border-secondary')
-        expect(screen.getByTestId(`pad-${padId}`)).not.toHaveClass('border-primary')
+      for (const padId of deck2LoopPads) {
+        expect(screen.getByTestId(`pad-${padId}`)).toHaveClass('border-tertiary')
       }
-    })
-
-    it('the "Deck A" title text color also follows the active mode', async () => {
-      const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      expect(screen.getByText('Deck A')).toHaveClass('text-primary')
-
-      await user.click(screen.getByTestId('deck-1-mode-tab-hotcue'))
-
-      expect(screen.getByText('Deck A')).toHaveClass('text-tertiary')
     })
   })
 
-  describe('hidden-tab "still playing" indicator', () => {
-    beforeEach(() => {
-      act(() => {
-        useAppStore.setState((state) => ({
-          pads: {
-            ...state.pads,
-            'deck1-loop-in': { ...state.pads['deck1-loop-in'], filePath: null, playing: false },
-            'deck1-hotcue-1-activate': {
-              ...state.pads['deck1-hotcue-1-activate'],
-              filePath: null,
-              playing: false
-            }
-          }
-        }))
-      })
+  describe('playback mode icons', () => {
+    it('defaults to the toggle-play-stop mode selected, colored with the deck accent', () => {
+      render(<PadGrid />)
+
+      const button = screen.getByTestId('pad-deck1-loop-in-mode-toggle-play-stop')
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      expect(button).toHaveClass('text-primary')
     })
 
-    it('renders a blinking dot on the visible tile whose hidden-group counterpart is playing', () => {
-      act(() => {
-        useAppStore.setState((state) => ({
-          pads: {
-            ...state.pads,
-            'deck1-loop-in': {
-              ...state.pads['deck1-loop-in'],
-              filePath: '/music/x.wav',
-              playing: true
-            }
-          }
-        }))
-      })
-
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      const indicator = screen.getByTestId('hidden-indicator-deck1-sampler-1')
-      expect(indicator).toBeInTheDocument()
-      expect(indicator.className).toContain('bg-secondary')
-    })
-
-    it('renders no dots anywhere when nothing is playing in any hidden group', () => {
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
-
-      expect(screen.queryByTestId(/^hidden-indicator-/)).not.toBeInTheDocument()
-    })
-
-    it('switching to the tab that was playing shows it normally, with no dot on itself', async () => {
-      act(() => {
-        useAppStore.setState((state) => ({
-          pads: {
-            ...state.pads,
-            'deck1-loop-in': {
-              ...state.pads['deck1-loop-in'],
-              filePath: '/music/x.wav',
-              playing: true
-            }
-          }
-        }))
-      })
+    it('clicking a mode icon calls setPlaybackMode and moves the selected styling to it', async () => {
       const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+      render(<PadGrid />)
 
-      await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
+      await user.click(screen.getByTestId('pad-deck1-loop-in-mode-loop'))
 
-      expect(screen.queryByTestId('hidden-indicator-deck1-loop-in')).not.toBeInTheDocument()
+      expect(useAppStore.getState().pads['deck1-loop-in'].playbackMode).toBe('loop')
+      expect(screen.getByTestId('pad-deck1-loop-in-mode-loop')).toHaveAttribute(
+        'aria-pressed',
+        'true'
+      )
+      expect(screen.getByTestId('pad-deck1-loop-in-mode-toggle-play-stop')).toHaveAttribute(
+        'aria-pressed',
+        'false'
+      )
     })
 
-    it('after switching tabs, a different still-hidden playing group gets its own dot', async () => {
-      act(() => {
-        useAppStore.setState((state) => ({
-          pads: {
-            ...state.pads,
-            'deck1-loop-in': {
-              ...state.pads['deck1-loop-in'],
-              filePath: '/music/x.wav',
-              playing: true
-            },
-            'deck1-hotcue-1-activate': {
-              ...state.pads['deck1-hotcue-1-activate'],
-              filePath: '/music/y.wav',
-              playing: true
-            }
-          }
-        }))
-      })
+    it('clicking a mode icon does not also open the file picker (click is scoped to the icon)', async () => {
       const user = userEvent.setup()
-      render(<PadGrid selectedPadId={null} onPadClick={vi.fn()} />)
+      render(<PadGrid />)
 
-      await user.click(screen.getByTestId('deck-1-mode-tab-loop'))
+      await user.click(screen.getByTestId('pad-deck1-loop-in-mode-loop'))
 
-      const indicator = screen.getByTestId('hidden-indicator-deck1-loop-in')
-      expect(indicator).toBeInTheDocument()
-      expect(indicator.className).toContain('bg-tertiary')
+      expect(showOpenAudioFileDialogMock).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('gain knob', () => {
+    it('renders a gain knob per pad reflecting the current gain trim', () => {
+      act(() => {
+        useAppStore.getState().setGainTrim('deck1-loop-in', 0.5)
+      })
+      render(<PadGrid />)
+
+      const knob = within(screen.getByTestId('pad-deck1-loop-in')).getByRole('slider')
+      expect(knob).toHaveAttribute('aria-valuenow', '0.5')
+    })
+
+    it('dragging the knob does not also open the file picker', async () => {
+      const user = userEvent.setup()
+      render(<PadGrid />)
+
+      const knob = within(screen.getByTestId('pad-deck1-loop-in')).getByRole('slider')
+      await user.click(knob)
+
+      expect(showOpenAudioFileDialogMock).not.toHaveBeenCalled()
     })
   })
 })

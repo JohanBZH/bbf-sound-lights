@@ -35,133 +35,66 @@ beforeEach(() => {
   })
 })
 
-describe('PresetManager save flow', () => {
-  it('saves a new (never-used) name without asking for confirmation', async () => {
-    const user = userEvent.setup()
-    render(<PresetManager />)
+async function selectPreset(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
+  await user.click(screen.getByRole('combobox'))
+  await user.click(await screen.findByRole('option', { name }))
+}
 
-    await user.type(screen.getByRole('textbox', { name: /preset name/i }), 'my-set')
-    await user.click(screen.getByRole('button', { name: /save preset/i }))
-
-    expect(listPresets).toHaveBeenCalled()
-    expect(writePreset).toHaveBeenCalledWith('my-set', expect.any(Object))
-  })
-
-  it('confirms before overwriting a name that already exists, and skips the write if declined', async () => {
-    listPresets.mockResolvedValue(['existing'])
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
-
-    const user = userEvent.setup()
-    render(<PresetManager />)
-
-    await user.type(screen.getByRole('textbox', { name: /preset name/i }), 'existing')
-    await user.click(screen.getByRole('button', { name: /save preset/i }))
-
-    expect(confirmSpy).toHaveBeenCalled()
-    expect(writePreset).not.toHaveBeenCalled()
-  })
-
-  it('writes the preset when the user confirms the overwrite', async () => {
-    listPresets.mockResolvedValue(['existing'])
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-
-    const user = userEvent.setup()
-    render(<PresetManager />)
-
-    await user.type(screen.getByRole('textbox', { name: /preset name/i }), 'existing')
-    await user.click(screen.getByRole('button', { name: /save preset/i }))
-
-    expect(writePreset).toHaveBeenCalledWith('existing', expect.any(Object))
-  })
-
-  it('does not call writePreset when the name field is empty', async () => {
-    const user = userEvent.setup()
-    render(<PresetManager />)
-
-    await user.click(screen.getByRole('button', { name: /save preset/i }))
-
-    expect(writePreset).not.toHaveBeenCalled()
-  })
-})
-
-describe('PresetManager list + load flow', () => {
-  it('lists every saved preset by name as a row', async () => {
-    render(<PresetManager />)
-
-    await waitFor(() => expect(listPresets).toHaveBeenCalled())
-    expect(screen.getByTestId('preset-row-saved-a')).toHaveTextContent('saved-a')
-    expect(screen.getByTestId('preset-row-saved-b')).toHaveTextContent('saved-b')
-  })
-
-  it('shows an empty state when no presets exist', async () => {
-    listPresets.mockResolvedValue([])
-    render(<PresetManager />)
-
-    await waitFor(() => expect(listPresets).toHaveBeenCalled())
-    expect(screen.getByText(/no saved presets yet/i)).toBeInTheDocument()
-  })
-
-  it('loading the selected preset reads it and applies it, with no alert when nothing is missing', async () => {
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+describe('PresetManager', () => {
+  it('lists every saved preset as a selectable option', async () => {
     const user = userEvent.setup()
     render(<PresetManager />)
     await waitFor(() => expect(listPresets).toHaveBeenCalled())
 
-    await user.click(screen.getByTestId('preset-row-saved-a'))
-    await user.click(screen.getByRole('button', { name: /^load preset$/i }))
+    await user.click(screen.getByRole('combobox'))
+
+    expect(await screen.findByRole('option', { name: 'saved-a' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'saved-b' })).toBeInTheDocument()
+  })
+
+  it('Load/Rename/Delete are disabled until a preset is selected', async () => {
+    render(<PresetManager />)
+    await waitFor(() => expect(listPresets).toHaveBeenCalled())
+
+    expect(screen.getByRole('button', { name: /load preset/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /rename preset/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /delete preset/i })).toBeDisabled()
+  })
+
+  it('loading the selected preset reads it and applies it, with no dialog when nothing is missing', async () => {
+    const user = userEvent.setup()
+    render(<PresetManager />)
+    await waitFor(() => expect(listPresets).toHaveBeenCalled())
+
+    await selectPreset(user, 'saved-a')
+    await user.click(screen.getByRole('button', { name: /load preset/i }))
 
     await waitFor(() => expect(readPreset).toHaveBeenCalledWith('saved-a'))
     expect(applyPresetMock).toHaveBeenCalledWith(fakePreset)
-    expect(alertSpy).not.toHaveBeenCalled()
+    expect(screen.queryByText(/could not be found/i)).not.toBeInTheDocument()
   })
 
-  it('shows exactly one alert listing missing files when applyPreset reports them', async () => {
+  it('shows a dialog listing missing files when applyPreset reports them', async () => {
     applyPresetMock.mockResolvedValue(['/music/missing.wav'])
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const user = userEvent.setup()
     render(<PresetManager />)
     await waitFor(() => expect(listPresets).toHaveBeenCalled())
 
-    await user.click(screen.getByTestId('preset-row-saved-a'))
-    await user.click(screen.getByRole('button', { name: /^load preset$/i }))
+    await selectPreset(user, 'saved-a')
+    await user.click(screen.getByRole('button', { name: /load preset/i }))
 
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1))
-    expect(alertSpy.mock.calls[0][0]).toContain('/music/missing.wav')
-  })
-})
-
-describe('PresetManager per-row edit/delete icons', () => {
-  it('clicking the delete icon on a row deletes that preset without requiring selection first', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    listPresets.mockResolvedValueOnce(['saved-a', 'saved-b']).mockResolvedValueOnce(['saved-b'])
-    const user = userEvent.setup()
-    render(<PresetManager />)
-    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
-
-    await user.click(screen.getByTestId('preset-row-saved-a-delete'))
-
-    expect(deletePreset).toHaveBeenCalledWith('saved-a')
-    await waitFor(() => expect(screen.queryByTestId('preset-row-saved-a')).not.toBeInTheDocument())
+    expect(await screen.findByText(/could not be found/i)).toBeInTheDocument()
+    expect(screen.getByText('/music/missing.wav')).toBeInTheDocument()
   })
 
-  it('clicking the edit icon on a row shows an editable input prefilled with its name', async () => {
+  it('clicking Rename opens a dialog prefilled with the current name; committing renames it', async () => {
     const user = userEvent.setup()
     render(<PresetManager />)
-    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
+    await waitFor(() => expect(listPresets).toHaveBeenCalled())
 
-    await user.click(screen.getByTestId('preset-row-saved-a-edit'))
-
-    expect(screen.getByDisplayValue('saved-a')).toBeInTheDocument()
-  })
-
-  it('committing a rename writes under the new name and deletes the old one', async () => {
-    readPreset.mockResolvedValue(fakePreset)
-    const user = userEvent.setup()
-    render(<PresetManager />)
-    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
-
-    await user.click(screen.getByTestId('preset-row-saved-a-edit'))
-    const input = screen.getByDisplayValue('saved-a')
+    await selectPreset(user, 'saved-a')
+    await user.click(screen.getByRole('button', { name: /rename preset/i }))
+    const input = screen.getByRole('textbox')
     await user.clear(input)
     await user.type(input, 'renamed{Enter}')
 
@@ -170,49 +103,23 @@ describe('PresetManager per-row edit/delete icons', () => {
     expect(deletePreset).toHaveBeenCalledWith('saved-a')
   })
 
-  it('pressing Escape while editing cancels the rename', async () => {
-    const user = userEvent.setup()
-    render(<PresetManager />)
-    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
-
-    await user.click(screen.getByTestId('preset-row-saved-a-edit'))
-    const input = screen.getByDisplayValue('saved-a')
-    await user.type(input, '-extra{Escape}')
-
-    expect(writePreset).not.toHaveBeenCalled()
-    expect(screen.getByTestId('preset-row-saved-a')).toHaveTextContent('saved-a')
-  })
-})
-
-describe('PresetManager delete flow', () => {
-  it('does not call deletePreset without confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+  it('deleting requires confirmation via the dialog', async () => {
     const user = userEvent.setup()
     render(<PresetManager />)
     await waitFor(() => expect(listPresets).toHaveBeenCalled())
 
-    await user.click(screen.getByTestId('preset-row-saved-a'))
+    await selectPreset(user, 'saved-a')
     await user.click(screen.getByRole('button', { name: /delete preset/i }))
 
     expect(deletePreset).not.toHaveBeenCalled()
-  })
+    expect(screen.getByText(/delete the preset "saved-a"/i)).toBeInTheDocument()
 
-  it('calls deletePreset with the selected name once confirmed, and the row disappears', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    listPresets.mockResolvedValueOnce(['saved-a', 'saved-b']).mockResolvedValueOnce(['saved-b'])
-    const user = userEvent.setup()
-    render(<PresetManager />)
-    await waitFor(() => expect(screen.getByTestId('preset-row-saved-a')).toBeInTheDocument())
-
-    await user.click(screen.getByTestId('preset-row-saved-a'))
-    await user.click(screen.getByRole('button', { name: /delete preset/i }))
+    await user.click(screen.getByRole('button', { name: /^delete$/i }))
 
     expect(deletePreset).toHaveBeenCalledWith('saved-a')
-    await waitFor(() => expect(screen.queryByTestId('preset-row-saved-a')).not.toBeInTheDocument())
   })
 
   it('does not touch the live store state when deleting', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const user = userEvent.setup()
     render(<PresetManager />)
     await waitFor(() => expect(listPresets).toHaveBeenCalled())
@@ -220,10 +127,21 @@ describe('PresetManager delete flow', () => {
     const padsBefore = useAppStore.getState().pads
     const mixerBefore = useAppStore.getState().mixer
 
-    await user.click(screen.getByTestId('preset-row-saved-a'))
+    await selectPreset(user, 'saved-a')
     await user.click(screen.getByRole('button', { name: /delete preset/i }))
+    await user.click(screen.getByRole('button', { name: /^delete$/i }))
 
     expect(useAppStore.getState().pads).toBe(padsBefore)
     expect(useAppStore.getState().mixer).toBe(mixerBefore)
+  })
+
+  it('refetches the preset list when presetLibraryVersion is bumped', async () => {
+    render(<PresetManager />)
+    await waitFor(() => expect(listPresets).toHaveBeenCalledTimes(1))
+
+    listPresets.mockResolvedValue(['saved-a', 'saved-b', 'saved-c'])
+    useAppStore.getState().refreshPresetLibrary()
+
+    await waitFor(() => expect(listPresets).toHaveBeenCalledTimes(2))
   })
 })

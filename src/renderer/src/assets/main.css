@@ -18,6 +18,27 @@
 
   --color-text: rgba(255, 255, 245, 0.86);
   --color-text-muted: rgba(235, 235, 245, 0.6);
+
+  /* shadcn/ui's standard token names, mapped onto this app's existing dark palette above so
+     generated components (Dialog, AlertDialog, Combobox/Command/Popover, Input, Button) render
+     consistently with the rest of the app instead of falling back to unstyled defaults. */
+  --radius: 0.625rem;
+  --color-foreground: var(--color-text);
+  --color-card: var(--color-background-soft);
+  --color-card-foreground: var(--color-text);
+  --color-popover: var(--color-background-soft);
+  --color-popover-foreground: var(--color-text);
+  --color-primary-foreground: #ffffff;
+  --color-secondary-foreground: #ffffff;
+  --color-muted: var(--color-background-mute);
+  --color-muted-foreground: var(--color-text-muted);
+  --color-accent: var(--color-background-mute);
+  --color-accent-foreground: var(--color-text);
+  --color-destructive: #ef4444;
+  --color-destructive-foreground: #ffffff;
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-input: rgba(255, 255, 255, 0.15);
+  --color-ring: var(--color-primary);
 }
 
 /* Explicit safelist for the DECK_MODE_COLOR/DECK_MODE_BORDER_COLOR/DECK_MODE_TEXT_COLOR utility

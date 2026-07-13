@@ -362,14 +362,16 @@ describe('appStore', () => {
       focusIndex: null,
       playingIndex: null,
       playing: false,
-      repeatMode: 'off'
+      repeatMode: 'off',
+      loadedPlaylistName: null
     })
     expect(state.queue2).toEqual({
       tracks: [],
       focusIndex: null,
       playingIndex: null,
       playing: false,
-      repeatMode: 'off'
+      repeatMode: 'off',
+      loadedPlaylistName: null
     })
   })
 
@@ -386,7 +388,8 @@ describe('appStore', () => {
       focusIndex: null,
       playingIndex: null,
       playing: false,
-      repeatMode: 'off'
+      repeatMode: 'off',
+      loadedPlaylistName: null
     })
   })
 
