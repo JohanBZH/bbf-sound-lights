@@ -20,6 +20,7 @@ import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
 import { deckAccent } from '../lib/deckAccent'
 import { trackName } from '../lib/trackName'
+import { formatDuration } from '../lib/formatDuration'
 import SaveNameDialog from './SaveNameDialog'
 import ConfirmDialog from './ConfirmDialog'
 import type { Channel } from '../../../shared/types/midiEvents'
@@ -28,15 +29,6 @@ import panelBg from '../assets/panel-bg.jpg'
 
 interface PlaylistPanelProps {
   channel: Channel
-}
-
-function formatDuration(seconds: number | undefined): string {
-  if (seconds === undefined) {
-    return '--:--'
-  }
-  const minutes = Math.floor(seconds / 60)
-  const remaining = Math.floor(seconds % 60)
-  return `${minutes}:${remaining.toString().padStart(2, '0')}`
 }
 
 export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JSX.Element {
