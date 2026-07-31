@@ -35,6 +35,11 @@ linux:
   maintainer: JohanBZH
   category: Audio
   syncDesktopName: true
+  # productName ("BBF Sound & Lights") contains "&", which electron-builder rejects for
+  # any string that ends up in a filesystem path or an embedded shell string. Setting
+  # executableName overrides that derived filename, so the display name keeps its "&"
+  # while paths (/opt/<name>, the .desktop file, the hicolor icon names) stay safe.
+  executableName: bbf-sound-lights
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
