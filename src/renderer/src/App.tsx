@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { initMidiConnection } from './midi/connection'
 import { initAudioEngine } from './audio/audioEngine'
 import { initTrackPlayer } from './audio/trackPlayer'
@@ -14,10 +14,12 @@ import ConnectionStatus from './ui/ConnectionStatus'
 import SavePresetButton from './ui/SavePresetButton'
 import ChannelControl from './ui/ChannelControl'
 import Crossfader from './ui/Crossfader'
+import { Switch } from './components/ui/switch'
 
 function App(): React.JSX.Element {
   const mixer = useAppStore((state) => state.mixer)
   const setCrossfader = useAppStore((state) => state.setCrossfader)
+  const [showSampling, setShowSampling] = useState(true)
 
   useEffect(() => {
     initAudioEngine()
@@ -46,6 +48,10 @@ function App(): React.JSX.Element {
         <div className="flex flex-none items-center justify-between gap-2">
           <ConnectionStatus />
           <SavePresetButton />
+          <label className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground">
+            {showSampling ? 'Hide' : 'Samples'}
+            <Switch checked={showSampling} onCheckedChange={setShowSampling} />
+          </label>
         </div>
         <div className="flex-none">
           <PresetManager />
@@ -64,9 +70,11 @@ function App(): React.JSX.Element {
           rows), with the Crossfader beneath the controls (col 2-3, row 2) -- row 2 sized to
           just the crossfader's height so the controls above get the rest. */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-        <div className="flex justify-center gap-3">
-          <PadGrid />
-        </div>
+        {showSampling && (
+          <div className="flex justify-center gap-3">
+            <PadGrid />
+          </div>
+        )}
 
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto_minmax(0,1fr)] grid-rows-[1fr_auto] gap-3">
           <div className="col-start-1 row-span-2 row-start-1 min-h-0">
