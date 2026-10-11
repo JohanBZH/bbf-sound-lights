@@ -6,6 +6,11 @@ A DJ sample-trigger desktop app for the Hercules DJControl Instinct controller. 
 
 Electron + React + TypeScript + Zustand, built with electron-vite and Tailwind CSS. Packaged
 with electron-builder. Tests with Vitest (unit) and Playwright (e2e).
+Rust integration through napi-rs.
+
+## Prerequisite
+
+npm / rust
 
 ## Development
 
