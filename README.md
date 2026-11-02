@@ -33,7 +33,32 @@ npm run build:mac     # dmg
 On Linux, install the `.deb` with:
 
 ```bash
-sudo dpkg -i dist/sampler_<version>_amd64.deb
+sudo apt install ./dist/bbf-sound-lights_<version>_amd64.deb
 ```
 
 or run the `.AppImage` directly (already executable, no install needed).
+
+## Versioning
+
+The version lives in `package.json`, which sets the artifact names, the package version and
+what the app reports at runtime. Set it before building:
+
+```bash
+npm version 0.2.0 --no-git-tag-version   # or: patch, minor, major
+npm run build:linux
+```
+
+On Linux, `deploy.sh` does the version change, the build and the install in one step:
+
+```bash
+./deploy.sh                    # rebuild and reinstall the current version
+./deploy.sh --version 0.2.0    # set the version, build, install
+./deploy.sh --version patch    # bump 0.2.0 to 0.2.1, build, install
+```
+
+Both change `package.json` and `package-lock.json` without committing, so commit the bump
+yourself.
+
+Installing a `.deb` updates any older version in place, including the old `sampler` package,
+which is removed. A lower version than the installed one is refused. User data is kept, but
+the app reads it from `~/.config/bbf-sound-lights`, not from the old `~/.config/sampler`.

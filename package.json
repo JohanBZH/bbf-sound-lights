@@ -1,6 +1,6 @@
 {
   "name": "bbf-sound-lights",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DJ controller sample-trigger desktop app for the Hercules DJControl Instinct",
   "main": "./out/main/index.js",
   "desktopName": "bbf-sound-lights.desktop",

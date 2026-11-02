@@ -40,6 +40,13 @@ linux:
   # executableName overrides that derived filename, so the display name keeps its "&"
   # while paths (/opt/<name>, the .desktop file, the hicolor icon names) stay safe.
   executableName: bbf-sound-lights
+deb:
+  # The app was packaged as "sampler" before the rename. dpkg sees that as an unrelated
+  # package, so without these two fields both stay installed. Conflicts makes apt remove the
+  # old package; Replaces is what lets a plain `dpkg -i` do the same.
+  fpm:
+    - --conflicts=sampler
+    - --replaces=sampler
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
