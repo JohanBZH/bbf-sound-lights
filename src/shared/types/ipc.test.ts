@@ -20,7 +20,17 @@ const api: AppApi = {
   readPlaylist: () => Promise.resolve(null),
   listPlaylists: () => Promise.resolve([]),
   deletePlaylist: () => Promise.resolve(),
-  getPathForFile: () => ''
+  getPathForFile: () => '',
+  listVotes: () => Promise.resolve([]),
+  writeVote: () => Promise.resolve(),
+  getSoundcheckSettings: () =>
+    Promise.resolve({ device: 'usb', scale: { bottomDbfs: -50, topDbfs: -10 } }),
+  setSoundcheckSettings: (settings) => Promise.resolve(settings),
+  getMeterStatus: () => Promise.resolve(null),
+  startTake: () => Promise.resolve(),
+  stopTake: () => Promise.resolve({ maxDbfs: null, durationMs: 0, clipped: false, device: null }),
+  onSoundcheckLevel: () => () => {},
+  onSoundcheckStatus: () => () => {}
 }
 
 describe('AppApi', () => {
@@ -59,5 +69,13 @@ describe('AppApi', () => {
 
   it('is satisfied by an object exposing getPathForFile', () => {
     expect(typeof api.getPathForFile).toBe('function')
+  })
+
+  it('is satisfied by an object exposing the soundcheck methods and push channels', () => {
+    expect(typeof api.listVotes).toBe('function')
+    expect(typeof api.writeVote).toBe('function')
+    expect(typeof api.startTake).toBe('function')
+    expect(typeof api.stopTake).toBe('function')
+    expect(typeof api.onSoundcheckLevel(() => {})).toBe('function')
   })
 })

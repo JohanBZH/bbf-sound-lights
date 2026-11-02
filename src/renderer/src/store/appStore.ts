@@ -5,6 +5,7 @@ import type { PlaybackMode } from '../../../shared/types/playbackMode'
 import type { PresetPadEntry } from '../../../shared/types/preset'
 import { DECK_MODES, type DeckMode } from '../../../shared/types/deckMode'
 import { trackName } from '../lib/trackName'
+import { createSoundcheckSlice, type SoundcheckSlice } from './soundcheckSlice'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -89,7 +90,7 @@ const initialChannelMixer: ChannelMixerState = {
   eqLow: 0.5
 }
 
-export interface AppState {
+export interface AppState extends SoundcheckSlice {
   midiConnection: MidiConnectionState
   setMidiConnection: (status: MidiConnectionStatus, deviceName: string | null) => void
 
@@ -168,6 +169,8 @@ const eqBandKey = (band: EqBand): 'eqHigh' | 'eqMid' | 'eqLow' =>
   band === 'high' ? 'eqHigh' : band === 'mid' ? 'eqMid' : 'eqLow'
 
 export const useAppStore = create<AppState>()((set) => ({
+  ...createSoundcheckSlice(set),
+
   midiConnection: { status: 'disconnected', deviceName: null },
   setMidiConnection: (status, deviceName) => set({ midiConnection: { status, deviceName } }),
 

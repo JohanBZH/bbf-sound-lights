@@ -9,6 +9,53 @@
  */
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
-export declare function startAudioStream(espIp: string, numLeds: number, callback: ((err: Error | null, arg: number) => any)): void
+export interface InputDevice {
+  /** Stable identity: the PipeWire/PulseAudio source name on Linux. */
+  id: string
+  /** Human-readable description, also the label Chromium shows for the same source. */
+  name: string
+  /** "usb" or "internal". */
+  kind: string
+}
 
-export declare function stopAudioStream(): void
+export interface LevelReport {
+  /** Current 2 s energy average; absent during the first 2 s. */
+  windowDbfs?: number
+  takeActive: boolean
+  /** Max 2 s level reached in the running take; absent until 2 s into it. */
+  takeMaxDbfs?: number
+  takeElapsedMs: number
+  takeClipped: boolean
+  /** Any sample at full scale since the previous report. */
+  clippedRecently: boolean
+  /** Set when the device stopped delivering audio; the meter is dead after this report. */
+  deviceError?: string
+}
+
+export declare function listInputDevices(): Array<InputDevice>
+
+/**
+ * Starts measuring `device_id` (an id from `listInputDevices`). Replaces any running meter.
+ * Returns immediately: opening the device happens on the capture thread. `on_report` receives
+ * one `LevelReport` every 0.5 s until `stopMeter`, or one final report carrying
+ * `deviceError` if the device cannot be opened or stops delivering audio.
+ */
+export declare function startMeter(deviceId: string, onReport: ((err: Error | null, arg: LevelReport) => any)): void
+
+/** Starts a take on the running meter (restarts it if one is already running). */
+export declare function startTake(): void
+
+export declare function stopMeter(): void
+
+/**
+ * Stops the running take and returns its result. Waits (briefly) for the audio thread to
+ * acknowledge the stop, so the result includes every block processed before it.
+ */
+export declare function stopTake(): TakeResult
+
+export interface TakeResult {
+  /** Absent when the take was shorter than one complete 2 s window. */
+  maxDbfs?: number
+  durationMs: number
+  clipped: boolean
+}

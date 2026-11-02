@@ -12,6 +12,16 @@ Rust integration through napi-rs.
 
 npm / rust
 
+The soundcheck level meter is a native Rust addon (`audio-input/`, napi-rs + cpal). Build it once,
+and again after any change under `audio-input/src`:
+
+```bash
+npm run build:audio
+cd audio-input && cargo test   # DSP unit tests
+```
+
+Without the binary the app still runs; the meter just reports itself unavailable.
+
 ## Development
 
 ```bash

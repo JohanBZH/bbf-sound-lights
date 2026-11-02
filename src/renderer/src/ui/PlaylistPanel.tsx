@@ -23,6 +23,7 @@ import { trackName } from '../lib/trackName'
 import { formatDuration } from '../lib/formatDuration'
 import SaveNameDialog from './SaveNameDialog'
 import ConfirmDialog from './ConfirmDialog'
+import MicToggleButton from './MicToggleButton'
 import type { Channel } from '../../../shared/types/midiEvents'
 import type { Playlist } from '../../../shared/types/playlist'
 import panelBg from '../assets/panel-bg.jpg'
@@ -355,6 +356,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           >
             <SkipForward />
           </Button>
+          {channel === 2 && <MicToggleButton />}
           <Button
             type="button"
             variant="outline"

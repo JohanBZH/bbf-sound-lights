@@ -9,8 +9,15 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # The native soundcheck addon (Epic 5) is linked from audio-input/: ship only its loader and
+  # compiled binary, never the Rust sources, the cargo target/ dir (GBs) or its dev tooling.
+  - '!audio-input/**'
+  - '!node_modules/audio-addon/{src,target,node_modules,benchmark,__test__,.yarn,.cargo,.github,.husky}/**'
+  - '!node_modules/audio-addon/{Cargo.*,build.rs,rustfmt.toml,yarn.lock,package-lock.json,*.md,tsconfig.json}'
 asarUnpack:
   - resources/**
+  # A .node binary is loaded by the OS dynamic loader, which cannot read inside an asar archive.
+  - '**/*.node'
 win:
   executableName: bbf-sound-lights
 nsis:

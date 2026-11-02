@@ -11,6 +11,10 @@ import { readPreset, writePreset, listPresets, deletePreset } from './presetStor
 import type { Playlist } from '../shared/types/playlist'
 import { readPlaylist, writePlaylist, listPlaylists, deletePlaylist } from './playlistStore'
 import { readTrackDurations } from './trackMetadata'
+import type { SoundcheckSettings, Vote } from '../shared/types/soundcheck'
+import { listVotes, writeVote } from './voteStore'
+import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
+import { MeterService, type NativeMeter } from './meterService'
 
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
 
@@ -20,6 +24,55 @@ function presetsDir(): string {
 
 function playlistsDir(): string {
   return join(app.getPath('userData'), 'playlists')
+}
+
+function votesDir(): string {
+  return join(app.getPath('userData'), 'votes')
+}
+
+function soundcheckSettingsPath(): string {
+  return join(app.getPath('userData'), 'soundcheck-settings.json')
+}
+
+// NFR8: the native addon is optional at runtime. A missing or broken binary (not built yet,
+// wrong platform) must leave every other feature working, so it is loaded lazily and any
+// failure is reported through the meter status instead of crashing the main process.
+async function loadNativeMeter(): Promise<{ native: NativeMeter | null; error: string | null }> {
+  try {
+    const native = await import('audio-addon')
+    return { native, error: null }
+  } catch (error) {
+    console.error('audio-addon failed to load:', error)
+    return { native: null, error: `native audio addon failed to load: ${String(error)}` }
+  }
+}
+
+let meterService: MeterService | null = null
+let soundcheckSettings: SoundcheckSettings | null = null
+
+async function startMeterService(): Promise<void> {
+  soundcheckSettings = await readSettings(soundcheckSettingsPath())
+  const { native, error } = await loadNativeMeter()
+  meterService = new MeterService(
+    native,
+    {
+      level: (report) => mainWindow?.webContents.send('soundcheck:level', report),
+      status: (status) => mainWindow?.webContents.send('soundcheck:status', status)
+    },
+    soundcheckSettings.device,
+    error
+  )
+  meterService.start()
+}
+
+async function updateSoundcheckSettings(raw: unknown): Promise<SoundcheckSettings> {
+  const settings = normalizeSettings(raw)
+  await writeSettings(soundcheckSettingsPath(), settings)
+  // Re-applying the device even when unchanged is deliberate: choosing USB again is how the
+  // operator asks for a re-detection after plugging the mic in during a fallback.
+  meterService?.setPreferred(settings.device)
+  soundcheckSettings = settings
+  return settings
 }
 
 // AD-1: main process is the only thing that touches the filesystem. Errors (missing/
@@ -111,17 +164,19 @@ async function showOpenAudioFileDialog(window: BrowserWindow): Promise<string[]>
 // granting the permission is a platform gate requirement, not a functional capability we use.
 // Electron requires BOTH the request and check handlers registered for Web MIDI to work at all
 // -- the request handler alone is not sufficient (verified 2026-07-03).
-function isGrantedMidiPermission(permission: string): boolean {
-  return permission === 'midi' || permission === 'midiSysex'
+// AD-7 (amended 2026-10-19): also grant 'media', for getUserMedia on the mic-to-channel-B path
+// (FR25). Level measurement does not need it: it captures natively, outside Chromium.
+function isGrantedPermission(permission: string): boolean {
+  return permission === 'midi' || permission === 'midiSysex' || permission === 'media'
 }
 
-function registerMidiPermissionHandlers(): void {
+function registerPermissionHandlers(): void {
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(isGrantedMidiPermission(permission))
+    callback(isGrantedPermission(permission))
   })
 
   session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-    return isGrantedMidiPermission(permission)
+    return isGrantedPermission(permission)
   })
 }
 
@@ -176,7 +231,7 @@ function createWindow(): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
-  registerMidiPermissionHandlers()
+  registerPermissionHandlers()
 
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
@@ -222,8 +277,26 @@ app.whenReady().then(() => {
   ipcMain.handle('playlist:read', (_event, name: string) => readPlaylist(playlistsDir(), name))
   ipcMain.handle('playlist:list', () => listPlaylists(playlistsDir()))
   ipcMain.handle('playlist:delete', (_event, name: string) => deletePlaylist(playlistsDir(), name))
+  ipcMain.handle('vote:list', () => listVotes(votesDir()))
+  ipcMain.handle('vote:write', (_event, vote: Vote) => writeVote(votesDir(), vote))
+  ipcMain.handle('soundcheck:getSettings', async () => {
+    return soundcheckSettings ?? readSettings(soundcheckSettingsPath())
+  })
+  ipcMain.handle('soundcheck:setSettings', (_event, settings: unknown) =>
+    updateSoundcheckSettings(settings)
+  )
+  ipcMain.handle('soundcheck:getStatus', () => meterService?.getStatus() ?? null)
+  ipcMain.handle('soundcheck:startTake', () => {
+    if (!meterService) throw new Error('the level meter is not running')
+    meterService.startTake()
+  })
+  ipcMain.handle(
+    'soundcheck:stopTake',
+    () => meterService?.stopTake() ?? { maxDbfs: null, durationMs: 0, clipped: false, device: null }
+  )
 
   createWindow()
+  void startMeterService()
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
@@ -235,6 +308,10 @@ app.whenReady().then(() => {
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
+app.on('will-quit', () => {
+  meterService?.dispose()
+})
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()

@@ -778,5 +778,8 @@ function __napiStampBindingTarget(exportsObject, target) {
 // linked import resolves to `undefined`.
 module.exports.__napiBindingTarget = __napiStampBindingTarget(nativeBinding, __napiLoadedBindingTarget)
 module.exports = nativeBinding
-module.exports.startAudioStream = nativeBinding.startAudioStream
-module.exports.stopAudioStream = nativeBinding.stopAudioStream
+module.exports.listInputDevices = nativeBinding.listInputDevices
+module.exports.startMeter = nativeBinding.startMeter
+module.exports.startTake = nativeBinding.startTake
+module.exports.stopMeter = nativeBinding.stopMeter
+module.exports.stopTake = nativeBinding.stopTake

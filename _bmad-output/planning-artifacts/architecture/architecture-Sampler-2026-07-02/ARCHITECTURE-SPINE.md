@@ -59,6 +59,7 @@ flowchart LR
 - **Binds:** all
 - **Prevents:** renderer code reaching into Node/`fs` directly; main process touching MIDI or Web Audio (neither is available outside a DOM context).
 - **Rule:** main process code may only perform native OS operations (file dialogs, preset JSON read/write under `app.getPath('userData')/presets/*.json`, MIDI permission bootstrap) and must expose them to the renderer solely via `contextBridge` with `contextIsolation: true` and no `nodeIntegration` in the renderer. All MIDI, Web Audio, and UI logic lives in the renderer.
+- **Amended 2026-10-19 (Epic 5, Soundcheck):** main process additionally owns **audio capture for measurement**, through a native Rust addon (`audio-input/`, napi-rs + cpal). This is an OS/hardware adapter like the filesystem one, not a breach of the paradigm: it translates raw microphone samples into the app's vocabulary (a 2 s level in dBFS, a take max) and only those results cross `contextBridge`, as named events landing in the store via store actions (AD-3). Playback, MIDI and UI stay in the renderer. The renderer may still open a microphone with `getUserMedia` for **playback** purposes only (mic to channel B, FR25); it never measures levels itself.
 
 ### AD-2 — ControllerProfile is the single source of truth for the MIDI map [ADOPTED]
 
@@ -97,6 +98,7 @@ flowchart LR
 - **Binds:** main process, device adapter
 - **Prevents:** MIDI I/O (input triggers/faders, and LED note-on/off output) silently failing because Electron's default `file://` renderer origin doesn't auto-grant Web MIDI the way a browser origin would; a second, inconsistent permission workaround (e.g. standing up a local HTTP server just to get a grantable origin); a builder denying `midiSysex` on the (previously assumed, now falsified) theory that this hardware doesn't need it.
 - **Rule:** main process registers **both** `session.setPermissionRequestHandler` and `session.setPermissionCheckHandler` (both are required — the request handler alone does not grant Web MIDI) to grant **both** `midi` and `midiSysex` for the app's own renderer before the renderer calls `navigator.requestMIDIAccess()`. This is part of main-process bootstrap, not renderer-side handling.
+- **Amended 2026-10-19 (Epic 5):** the handlers also grant `media` (microphone), required by `getUserMedia` for the mic-to-channel-B path (FR25). Measurement capture does not need it (it is native, outside Chromium).
 - **Amended 2026-07-03 (empirically verified against real hardware, Story 1.2):** the original rule denied `midiSysex`, reasoning that this hardware's plain note-on/off LED output doesn't need it. That reasoning about the *hardware* was correct but the *permission gate* assumption was wrong: on this Electron/Chromium version, `navigator.requestMIDIAccess()` called with no options (sysex defaults to `false`) still only ever triggers a `midiSysex` permission check — a plain `midi` check is never requested at all. Denying `midiSysex` breaks all MIDI I/O, not just sysex features. The app still never sends sysex messages; granting the permission is a platform gate requirement observed in practice, not a functional capability in use. If a future Electron/Chromium version restores a separate `midi`-only gate, this AD's rule (grant both, unconditionally) remains correct and requires no further change — it is a superset, not a narrower policy this would conflict with.
 
 ### AD-8 — Packaging targets Linux first via CI, never Wine cross-compilation [ADOPTED]
@@ -104,6 +106,7 @@ flowchart LR
 - **Binds:** build/release
 - **Prevents:** relying on Wine-based Windows cross-builds from a Linux CI runner (fragile, unsupported by this project).
 - **Rule:** `electron-builder` produces Linux (AppImage/deb) and Windows targets; the Windows build runs on a Windows CI runner (e.g. GitHub Actions `windows-latest`), never Wine. Ubuntu/Linux is the first-shipped target; Windows follows.
+- **Amended 2026-10-19:** single developer, single user. CI is **not in effect**; builds and the quality gate run locally. The native addon is built per platform on that platform (`npm run build:audio`, needs a Rust toolchain), and its `.node` binary is unpacked from the asar archive. Revisit if the project gains contributors or users.
 
 ### AD-9 — Every physical pad has one stable logical `PadId`, used everywhere
 
@@ -122,6 +125,13 @@ flowchart LR
 - **Binds:** all
 - **Prevents:** a story shipping without test coverage and silently regressing a previous story's behavior — the exact failure mode a solo/small-team codebase on a public repo is most exposed to without an enforced gate.
 - **Rule:** unit tests (Vitest, co-located with the source they cover) are required for store actions, `ControllerProfile` mapping, and the audio-engine's node-lifecycle logic; Playwright end-to-end tests are required for user-facing flows that Vitest can't meaningfully cover (pad assignment via file browser, preset save/load round-trip). A GitHub Actions workflow runs lint + typecheck + the full test suite on every push and pull request; the packaging workflow (AD-8) does not run until this gate passes.
+- **Amended 2026-10-19:** the test requirement stands; the enforcement mechanism changes. Without CI (AD-8 amendment), the gate is `npm run lint && npm run typecheck && npm test` (plus `cargo test` in `audio-input/` when Rust code changes), run locally before each commit.
+
+### AD-12 — Level measurement is computed natively; only results cross the boundary [ADOPTED 2026-10-19]
+
+- **Binds:** audio-input addon, main process, store, UI
+- **Prevents:** sending raw samples or per-buffer callbacks over IPC (the WIP addon sent one IPC message and one UDP packet per audio buffer); a measurement whose result depends on when a UI timer ticks; silent device swaps invalidating a vote.
+- **Rule:** the Rust addon owns the whole measurement: per-20 ms block energy, a 2 s ring of blocks, the take max evaluated after **every** block, and full-scale (clipping) detection. The cpal audio callback only does arithmetic on preallocated state and publishes through atomics; a separate reporter thread (which also owns the stream) emits one report every 0.5 s. Level = `10·log10(mean of squared samples over 2 s, all channels pooled)` in dBFS, floored at -120. Measurement capture is raw (no AGC/noise suppression/echo cancellation). On Linux the addon uses cpal's PulseAudio host (talking to PipeWire), so the device is shared with other clients and identified by its stable source name (`alsa_input.usb-…` = USB, anything else non-monitor = Internal). Ranking uses stored dBFS only; the 0–100 score is a display transform.
 
 ## Consistency Conventions
 

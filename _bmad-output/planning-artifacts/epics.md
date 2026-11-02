@@ -103,6 +103,10 @@ Users can save, load, and manage multiple named presets capturing everything bui
 Users can install and run Sampler as a native app on Ubuntu (AppImage/deb), with a Windows build following, without needing a dev environment.
 **FRs covered:** none directly; delivers NFR1 and AD-8 (packaging strategy).
 
+### Epic 5: Soundcheck (Applause Meter)
+The host measures crowd reactions with a native level meter, runs votes of N takes ranked by the loudest 2 s energy average, keeps the results, and can talk through channel B. Added 2026-10-19.
+**FRs covered:** FR18-FR27, NFR7, NFR8
+
 ## Epic 1: Sample Pad Triggering
 
 Users can scaffold the app, assign samples to any of the 32 physical pads (name, channel, playback mode, gain trim), see them in an on-screen replica of the controller with an integrated file browser, and trigger playback from the hardware with LED feedback.
@@ -386,3 +390,133 @@ So that I can run it on Windows once it's available. (NFR1, AD-8)
 **Given** the built Windows artifact,
 **When** it is installed and launched on a Windows machine,
 **Then** Sampler starts and its MIDI I/O, audio engine, UI, and preset persistence all function identically to the Linux build (Web MIDI/Web Audio/Electron's file APIs are cross-platform per the stack choice — no Windows-specific code path is expected to diverge).
+
+## Epic 5: Soundcheck (Applause Meter)
+
+Added 2026-10-19, specified through a question-by-question session with the user. The host runs
+entertainment votes in which the crowd's reaction to each proposition is measured, and the
+loudest reaction wins. Measurements only need to be consistent **within one vote** (relative
+dBFS, no SPL calibration, no A-weighting). The whole UI is operator-only, never an audience
+display. Out of scope for this epic (separate sessions): ESP32/WLED LED output, the host web
+page, and MIDI controller mapping for take start/stop (decided after the first implementation
+round).
+
+### Requirements
+
+FR18: The app continuously measures the level of one selected input device while it runs. The
+measure is the **energy average over a sliding 2 s window** (mean of squared samples, all
+channels pooled, then `10·log10`), expressed in dBFS (0 dBFS = digital full scale; a full-scale
+sine reads -3.01 dBFS). The window advances in 20 ms blocks. Capture is raw: no automatic gain
+control, noise suppression or echo cancellation on the measurement path.
+FR19: The input device is chosen between exactly two options, **USB** and **Internal**. A device
+is identified by its identity (the PipeWire/PulseAudio source name), never by USB port. When USB
+is chosen but absent, the app falls back to Internal and shows a warning pop-up. The choice is
+persisted.
+FR20: A compact, always-live readout sits in the top row of the left column: score, a thin bar
+and a clipping indicator, refreshed every 0.5 s. During a take it also shows the take number and
+the running max.
+FR21: A **vote** has N ≥ 2 **takes**, labelled 1..N (no names). The operator starts and stops
+each take freely (no fixed duration). A take's result is the **maximum 2 s energy average
+reached within the take**, tracked at 20 ms resolution (not only at display ticks). A take
+shorter than 2 s has no complete window and is rejected ("too short", nothing stored). After a
+take, the next empty take is selected automatically; any take can be selected manually.
+Re-recording a take that already has a result asks for confirmation and replaces it.
+FR22: Results rank takes by stored dBFS, highlight the winner, show the dB gap to the winner, flag
+clipped takes, and show a "too close to call" hint when the top two are within 1 dB.
+FR23: Displayed scores map dBFS linearly onto 0–100 over a configurable range
+`[bottomDbfs → 0, topDbfs → 100]`. Scores are clamped at 0 but **may exceed 100**. Ranking never
+uses the displayed score, only dBFS. Each vote snapshots the range when it is created; the
+snapshot follows settings changes only while the vote has no recorded take.
+FR24: Each vote is a JSON file under `userData/votes/`, written by the main process **after every
+take**. An incomplete vote is resumed as the current vote after an app restart. A compact,
+read-only history lists past votes (date/time, winner, winning score, or "incomplete"). Starting
+a new vote while the current one is incomplete asks for confirmation.
+FR25: A mic toggle button in Playlist B's transport row routes the selected input device into
+**channel B's full chain** (volume, EQ, crossfader, master limiter). On/off is a gain ramp. The
+path is **forced off while a take records** and restored to its previous state afterwards. It
+uses the same USB/Internal setting as the meter; noise suppression is allowed on this path only.
+The button state is not saved in presets and is off at startup.
+FR26: A gear button in the top row opens the soundcheck settings: device (USB/Internal, with the
+device actually in use) and scale range (bottom/top dBFS).
+FR27: `ConnectionStatus` keeps only its icon (text moves to a tooltip). The Notes block becomes a
+two-tab panel: **Notes** | **Vote**.
+
+NFR7: Level computation runs in the native Rust addon (main process) next to the samples; only
+results cross the process boundary, at 2 Hz. The audio callback never blocks or allocates.
+NFR8: If the native addon fails to load or no device can be opened, the rest of the app works
+normally and the soundcheck UI reports the meter as unavailable.
+
+### Story 5.1: Native Level Meter, Device Selection and Live Readout
+
+As the host,
+I want the app to measure the room level continuously from the mic I choose,
+So that I can set the mic gain before a vote and trust what is measured. (FR18, FR19, FR20, FR26, FR27-status, NFR7, NFR8)
+
+**Acceptance Criteria:**
+
+**Given** the app starts with USB selected and the Nor-Tec plugged into any port,
+**When** the main window is shown,
+**Then** the meter runs on the Nor-Tec and the top-row readout updates every 0.5 s.
+**Given** USB is selected but no USB input exists,
+**When** the meter starts,
+**Then** it runs on the Internal mic and a warning pop-up explains the fallback.
+**Given** a synthetic full-scale sine,
+**When** the Rust meter processes it for ≥ 2 s,
+**Then** the window level reads -3.01 dBFS (±0.05), verified by `cargo test`.
+**Given** a 2 s burst not aligned on any 0.5 s tick,
+**When** a take covers it,
+**Then** the take max equals the burst's true 2 s level (20 ms resolution), verified by `cargo test`.
+**Given** the native addon cannot be loaded,
+**When** the app starts,
+**Then** every non-soundcheck feature works and the readout shows "meter unavailable".
+
+### Story 5.2: Votes, Takes and Persistence
+
+As the host,
+I want to run a vote of N takes and keep its result,
+So that the loudest reaction wins and the result survives a crash. (FR21, FR22, FR23, FR24)
+
+**Acceptance Criteria:**
+
+**Given** a new vote of N takes,
+**When** a take is stopped after ≥ 2 s,
+**Then** its max dBFS, duration, clipping flag and device are stored, the vote file is written, and the next empty take is selected.
+**Given** a take stopped before 2 s,
+**When** it stops,
+**Then** nothing is stored and a "too short" notice is shown.
+**Given** two takes 0.6 dB apart,
+**When** results are shown,
+**Then** the ranking follows dBFS and a "too close to call" hint is shown.
+**Given** a vote with 2 of 3 takes recorded and the app restarted,
+**When** the app starts,
+**Then** that vote is the current vote with its 2 results.
+
+### Story 5.3: Vote Tab UI
+
+As the host,
+I want the vote controls and results in a tab next to my notes,
+So that I can run a vote without leaving the main screen. (FR21, FR22, FR24-history, FR27-tabs)
+
+**Acceptance Criteria:**
+
+**Given** the left column,
+**When** the Vote tab is selected,
+**Then** it shows the setup (number of takes + New vote), the take list with results, Start/Stop, and the compact history.
+**Given** a selected take that already has a result,
+**When** Start is pressed,
+**Then** a confirmation dialog is shown before the take is replaced.
+
+### Story 5.4: Mic to Channel B
+
+As the host,
+I want to talk into the mic through channel B,
+So that I can announce propositions through the same mixer. (FR25)
+
+**Acceptance Criteria:**
+
+**Given** the mic button in Playlist B's transport row is on,
+**When** I speak,
+**Then** my voice goes through channel B's volume, EQ and crossfader.
+**Given** the mic button is on,
+**When** a take starts,
+**Then** the mic path ramps to silence and the button shows it is locked; **when** the take stops, the mic path returns to on.

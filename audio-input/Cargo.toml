@@ -9,7 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 napi-derive = "3.6.5"
-cpal = "0.18"
+cpal = { version = "0.18", features = ["pulseaudio"] }
 
 [dependencies.napi]
 version = "3.12.4"

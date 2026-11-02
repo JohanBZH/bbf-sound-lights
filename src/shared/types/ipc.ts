@@ -1,6 +1,7 @@
 import type { ImportedFile } from './importedFile'
 import type { Preset } from './preset'
 import type { Playlist } from './playlist'
+import type { LevelReport, MeterStatus, SoundcheckSettings, TakeResult, Vote } from './soundcheck'
 
 export interface DirEntry {
   name: string
@@ -29,4 +30,14 @@ export interface AppApi {
   listPlaylists(): Promise<string[]>
   deletePlaylist(name: string): Promise<void>
   getPathForFile(file: File): string
+  listVotes(): Promise<Vote[]>
+  writeVote(vote: Vote): Promise<void>
+  getSoundcheckSettings(): Promise<SoundcheckSettings>
+  setSoundcheckSettings(settings: SoundcheckSettings): Promise<SoundcheckSettings>
+  getMeterStatus(): Promise<MeterStatus | null>
+  startTake(): Promise<void>
+  stopTake(): Promise<TakeResult>
+  // Push channels from main (2 Hz levels, status changes). Each returns its unsubscribe.
+  onSoundcheckLevel(listener: (report: LevelReport) => void): () => void
+  onSoundcheckStatus(listener: (status: MeterStatus) => void): () => void
 }

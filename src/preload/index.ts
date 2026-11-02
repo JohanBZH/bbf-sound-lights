@@ -2,6 +2,16 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppApi } from '../shared/types/ipc'
 
+// Wraps ipcRenderer.on so the renderer never sees the IpcRendererEvent (which would leak
+// Electron internals past the boundary) and can unsubscribe with the returned function.
+function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, payload: T): void => listener(payload)
+  ipcRenderer.on(channel, handler)
+  return () => {
+    ipcRenderer.removeListener(channel, handler)
+  }
+}
+
 // Custom APIs for renderer
 const api: AppApi = {
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
@@ -26,7 +36,16 @@ const api: AppApi = {
   // is the modern replacement for the deprecated File.path property, needed to resolve a
   // real filesystem path from a File object dropped in from the OS in a contextIsolated
   // renderer.
-  getPathForFile: (file) => webUtils.getPathForFile(file)
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  listVotes: () => ipcRenderer.invoke('vote:list'),
+  writeVote: (vote) => ipcRenderer.invoke('vote:write', vote),
+  getSoundcheckSettings: () => ipcRenderer.invoke('soundcheck:getSettings'),
+  setSoundcheckSettings: (settings) => ipcRenderer.invoke('soundcheck:setSettings', settings),
+  getMeterStatus: () => ipcRenderer.invoke('soundcheck:getStatus'),
+  startTake: () => ipcRenderer.invoke('soundcheck:startTake'),
+  stopTake: () => ipcRenderer.invoke('soundcheck:stopTake'),
+  onSoundcheckLevel: (listener) => subscribe('soundcheck:level', listener),
+  onSoundcheckStatus: (listener) => subscribe('soundcheck:status', listener)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

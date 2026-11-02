@@ -7,7 +7,12 @@ import { initLedScheduler } from './midi/ledScheduler'
 import { useAppStore } from './store/appStore'
 import PadGrid from './ui/PadGrid'
 import PresetManager from './ui/PresetManager'
-import Notes from './ui/Notes'
+import NotesVotePanel from './ui/NotesVotePanel'
+import LiveLevel from './ui/LiveLevel'
+import SoundcheckSettingsButton from './ui/SoundcheckSettingsButton'
+import FallbackWarning from './ui/FallbackWarning'
+import { initMicInput } from './audio/micInput'
+import { initSoundcheck } from './soundcheck/soundcheckController'
 import { flushQueueNotes } from './lib/flushQueueNotes'
 import PlaylistLibrary from './ui/PlaylistLibrary'
 import PlaylistPanel from './ui/PlaylistPanel'
@@ -17,9 +22,15 @@ import ChannelControl from './ui/ChannelControl'
 import Crossfader from './ui/Crossfader'
 import { Switch } from './components/ui/switch'
 
-function App(): React.JSX.Element {
-  const mixer = useAppStore((state) => state.mixer)
+// Reads the store here, not in App: a controller fader sends a burst of changes, and each one
+// would otherwise re-render the whole app.
+function ConnectedCrossfader(): React.JSX.Element {
+  const crossfader = useAppStore((state) => state.mixer.crossfader)
   const setCrossfader = useAppStore((state) => state.setCrossfader)
+  return <Crossfader value={crossfader} onChange={setCrossfader} />
+}
+
+function App(): React.JSX.Element {
   const [showSampling, setShowSampling] = useState(true)
 
   useEffect(() => {
@@ -28,6 +39,8 @@ function App(): React.JSX.Element {
     initTrackDurationLoader()
     initLedScheduler()
     initMidiConnection()
+    initMicInput()
+    void initSoundcheck()
   }, [])
 
   useEffect(() => {
@@ -45,10 +58,13 @@ function App(): React.JSX.Element {
 
   return (
     <div className="flex h-full w-full gap-3 overflow-hidden p-3">
-      {/* Column 1: connection status + save preset, presets, notes, playlists -- full height */}
+      {/* Column 1: connection status + live level + soundcheck settings + save preset, presets,
+          notes/vote tabs, playlists -- full height */}
       <div className="flex w-1/4 min-w-64 flex-col gap-3 overflow-hidden">
         <div className="flex flex-none items-center justify-between gap-2">
           <ConnectionStatus />
+          <LiveLevel />
+          <SoundcheckSettingsButton />
           <SavePresetButton />
           <label className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground">
             {showSampling ? 'Hide' : 'Samples'}
@@ -59,7 +75,7 @@ function App(): React.JSX.Element {
           <PresetManager />
         </div>
         <div className="max-h-[80%] min-h-24 resize-y overflow-auto" style={{ height: '50vh' }}>
-          <Notes />
+          <NotesVotePanel />
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           <PlaylistLibrary />
@@ -92,10 +108,11 @@ function App(): React.JSX.Element {
             <PlaylistPanel channel={2} />
           </div>
           <div className="col-span-2 col-start-2 row-start-2">
-            <Crossfader value={mixer.crossfader} onChange={setCrossfader} />
+            <ConnectedCrossfader />
           </div>
         </div>
       </div>
+      <FallbackWarning />
     </div>
   )
 }

@@ -82,7 +82,9 @@ test('shows a well-formed connection status ("Deck on" or "Failed to connect dec
   // running this test -- CI never has one attached, but a developer's local machine might.
   // Confirmed 2026-07-03: real hardware connects and is correctly named end-to-end, including
   // through this exact Playwright-launched production build.
-  await expect(page.getByTestId('connection-status')).toContainText(
+  // Icon only since Epic 5 (FR27): the text lives in the tooltip/accessible name.
+  await expect(page.getByTestId('connection-status')).toHaveAttribute(
+    'title',
     /^(Deck on|Failed to connect deck)$/
   )
 })
@@ -251,4 +253,35 @@ test('selecting a pad shows its config panel with channel, mode and gain trim, w
 
   const pageErrors = captured.filter((entry) => entry.startsWith('[pageerror]'))
   expect(pageErrors).toEqual([])
+})
+
+test('soundcheck: the native meter runs and a take round-trips through IPC', async () => {
+  // Needs at least one real input device (true on the dev machine, the only place this runs,
+  // AD-8 amendment). The meter takes ~2 s to open a PulseAudio stream plus 2 s to fill its
+  // first window, hence the generous timeout.
+  await expect(page.getByTestId('live-level-score')).toHaveText(/^\d+$/, { timeout: 10_000 })
+
+  // A take stopped before 2 s exercises start/stop end to end without writing a vote file
+  // into the real userData (the e2e run shares it with the developer's own app).
+  await page.getByRole('tab', { name: 'Vote' }).click()
+  await page.getByRole('button', { name: /new vote/i }).click()
+  await page.getByTestId('vote-start').click()
+  await expect(page.getByTestId('live-level-take')).toHaveText('T1', { timeout: 2000 })
+  await page.getByTestId('vote-stop').click()
+  await expect(page.getByTestId('vote-notice')).toContainText(/too short/i)
+})
+
+test('soundcheck: Chromium labels the meter device the same way (mic-to-channel-B matching)', async () => {
+  const status = await page.evaluate(() => window.api.getMeterStatus())
+  const meterName = status?.activeDevice?.name
+  expect(meterName).toBeTruthy()
+
+  // Labels are hidden until a capture has been allowed once: open and close a stream first.
+  const labels = await page.evaluate(async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    stream.getTracks().forEach((track) => track.stop())
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    return devices.filter((d) => d.kind === 'audioinput').map((d) => d.label)
+  })
+  expect(labels).toContain(meterName)
 })
