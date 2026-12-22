@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "diagram_type": "class",
+  "meta": {
+    "title": "bbf-sound-lights — Shared Type Definitions",
+    "subtitle": "Core TypeScript types for the application",
+    "output": "class-diagram.html",
+    "quality_profile": "showcase"
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "types": [
+    {
+      "id": "playlist",
+      "label": "Playlist",
+      "kind": "interface",
+      "sublabel": "Collection of tracks",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        { "name": "id", "type": "string", "visibility": "public" },
+        { "name": "name", "type": "string", "visibility": "public" },
+        { "name": "tracks", "type": "Track[]", "visibility": "public" }
+      ],
+      "methods": [
+        { "name": "addTrack", "parameters": "track: Track", "returns": "Playlist", "visibility": "public" },
+        { "name": "removeTrack", "parameters": "trackId: string", "returns": "Playlist", "visibility": "public" }
+      ]
+    },
+    {
+      "id": "track",
+      "label": "Track",
+      "kind": "interface",
+      "sublabel": "Single audio track",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        { "name": "id", "type": "string", "visibility": "public" },
+        { "name": "title", "type": "string", "visibility": "public" },
+        { "name": "artist", "type": "string", "visibility": "public" },
+        { "name": "duration", "type": "number", "visibility": "public" },
+        { "name": "filePath", "type": "string", "visibility": "public" }
+      ],
+      "methods": [
+        { "name": "play", "returns": "Promise<void>", "visibility": "public" },
+        { "name": "pause", "returns": "void", "visibility": "public" }
+      ]
+    },
+    {
+      "id": "importedFile",
+      "label": "ImportedFile",
+      "kind": "interface",
+      "sublabel": "File imported from disk",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        { "name": "path", "type": "string", "visibility": "public" },
+        { "name": "name", "type": "string", "visibility": "public" },
+        { "name": "size", "type": "number", "visibility": "public" }
+      ],
+      "methods": [
+        { "name": "read", "returns": "Promise<Blob>", "visibility": "public" }
+      ]
+    },
+    {
+      "id": "midiEvents",
+      "label": "MIDIEvent",
+      "kind": "interface",
+      "sublabel": "MIDI message representation",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        { "name": "type", "type": "'noteOn' | 'noteOff' | 'controlChange'", "visibility": "public" },
+        { "name": "note", "type": "number", "visibility": "public" },
+        { "name": "velocity", "type": "number", "visibility": "public" },
+        { "name": "channel", "type": "number", "visibility": "public" }
+      ],
+      "methods": [
+        { "name": "serialize", "returns": "string", "visibility": "public" }
+      ]
+    },
+    {
+      "id": "preset",
+      "label": "Preset",
+      "kind": "interface",
+      "sublabel": "Configuration preset",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        { "name": "id", "type": "string", "visibility": "public" },
+        { "name": "name", "type": "string", "visibility": "public" },
+        { "name": "settings", "type": "Record<string, unknown>", "visibility": "public" }
+      ],
+      "methods": [
+        { "name": "apply", "returns": "void", "visibility": "public" },
+        { "name": "reset", "returns": "void", "visibility": "public" }
+      ]
+    },
+    {
+      "id": "deckMode",
+      "label": "DeckMode",
+      "kind": "enum",
+      "sublabel": "DJ deck configuration",
+      "row": 1,
+      "col": 2,
+      "attributes": []
+    },
+    {
+      "id": "padId",
+      "label": "PadId",
+      "kind": "record",
+      "sublabel": "Immutable pad identifier",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        { "name": "value", "type": "string", "visibility": "public" },
+        { "name": "x", "type": "number", "visibility": "public" },
+        { "name": "y", "type": "number", "visibility": "public" }
+      ]
+    },
+    {
+      "id": "playbackMode",
+      "label": "PlaybackMode",
+      "kind": "enum",
+      "sublabel": "Possible playback states",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        { "name": "current", "type": "'playing' | 'paused' | 'stopped'", "visibility": "public" }
+      ]
+    }
+  ],
+  "relationships": [
+    { "id": "playlist-tracks", "from": "playlist", "to": "track", "kind": "aggregation", "label": "contains" },
+    { "id": "track-mode", "from": "track", "to": "playbackMode", "kind": "association", "label": "state" },
+    { "id": "playlist-preset", "from": "playlist", "to": "preset", "kind": "association", "label": "uses" },
+    { "id": "import-to-playlist", "from": "importedFile", "to": "playlist", "kind": "dependency", "label": "feeds into" },
+    { "id": "deck-assignment", "from": "deckMode", "to": "track", "kind": "association", "label": "maps to" },
+    { "id": "midi-to-deck", "from": "midiEvents", "to": "deckMode", "kind": "dependency", "label": "controls" },
+    { "id": "pad-reference", "from": "padId", "to": "midiEvents", "kind": "composition", "label": "triggers" }
+  ]
+}

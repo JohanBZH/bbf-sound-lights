@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "bbf-sound-lights — Electron Application Architecture",
+    "subtitle": "Main process, Renderer process, and Shared types",
+    "output": "architecture-diagram.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "shared-types", "type": "database", "label": "Shared Types", "sublabel": "TypeScript definitions", "pos": [200, 100], "size": [150, 60] },
+    { "id": "main-process", "type": "backend", "label": "Main Process", "sublabel": "Electron entry point", "pos": [100, 300], "size": [150, 60] },
+    { "id": "renderer-process", "type": "frontend", "label": "Renderer Process", "sublabel": "React + Vite", "pos": [300, 300], "size": [150, 60] },
+    { "id": "ipc", "type": "messagebus", "label": "IPC Channels", "sublabel": "Renderer ↔ Main", "pos": [200, 480], "size": [130, 60] },
+    { "id": "playlist-store", "type": "backend", "label": "Playlist Store", "sublabel": "Managed state", "pos": [50, 200], "size": [130, 60] },
+    { "id": "preset-store", "type": "backend", "label": "Preset Store", "sublabel": "Managed state", "pos": [250, 200], "size": [130, 60] },
+    { "id": "track-metadata", "type": "backend", "label": "Track Metadata", "sublabel": "Metadata service", "pos": [450, 200], "size": [130, 60] }
+  ],
+  "connections": [
+    { "id": "main-to-ipc", "from": "main-process", "to": "ipc", "label": "exports" },
+    { "id": "renderer-to-ipc", "from": "renderer-process", "to": "ipc", "label": "calls" },
+    { "id": "ipc-to-playlist", "from": "ipc", "to": "playlist-store", "label": "manage playlist" },
+    { "id": "ipc-to-preset", "from": "ipc", "to": "preset-store", "label": "manage presets" },
+    { "id": "ipc-to-metadata", "from": "ipc", "to": "track-metadata", "label": "fetch metadata" },
+    { "id": "shared-to-main", "from": "shared-types", "to": "main-process", "label": "types" },
+    { "id": "shared-to-renderer", "from": "shared-types", "to": "renderer-process", "label": "types" },
+    { "id": "shared-to-playlist", "from": "shared-types", "to": "playlist-store", "label": "types" },
+    { "id": "shared-to-preset", "from": "shared-types", "to": "preset-store", "label": "types" },
+    { "id": "shared-to-metadata", "from": "shared-types", "to": "track-metadata", "label": "types" }
+  ]
+}
