@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { initMidiConnection } from './midi/connection'
 import { initAudioEngine } from './audio/audioEngine'
 import { initTrackPlayer } from './audio/trackPlayer'
+import { initTrackDurationLoader } from './audio/trackDurationLoader'
 import { initLedScheduler } from './midi/ledScheduler'
 import { useAppStore } from './store/appStore'
 import PadGrid from './ui/PadGrid'
@@ -24,6 +25,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     initAudioEngine()
     initTrackPlayer()
+    initTrackDurationLoader()
     initLedScheduler()
     initMidiConnection()
   }, [])

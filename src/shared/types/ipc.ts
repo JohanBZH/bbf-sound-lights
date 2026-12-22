@@ -13,6 +13,8 @@ export interface AppApi {
   getHomeDirectory(): Promise<string>
   listDirectory(dirPath?: string): Promise<DirEntry[]>
   readFileBytes(filePath: string): Promise<ArrayBuffer>
+  // Durations in seconds keyed by file path; unreadable files are absent from the result.
+  getTrackDurations(filePaths: string[]): Promise<Record<string, number>>
   showOpenAudioFileDialog(): Promise<string[]>
   getImportedFiles(): Promise<ImportedFile[]>
   addImportedFiles(filePaths: string[]): Promise<ImportedFile[]>

@@ -10,6 +10,7 @@ import type { Preset } from '../shared/types/preset'
 import { readPreset, writePreset, listPresets, deletePreset } from './presetStore'
 import type { Playlist } from '../shared/types/playlist'
 import { readPlaylist, writePlaylist, listPlaylists, deletePlaylist } from './playlistStore'
+import { readTrackDurations } from './trackMetadata'
 
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
 
@@ -194,6 +195,9 @@ app.whenReady().then(() => {
   ipcMain.handle('fs:getHomeDirectory', () => homedir())
   ipcMain.handle('fs:listDirectory', (_event, dirPath?: string) => listDirectory(dirPath))
   ipcMain.handle('fs:readFileBytes', (_event, filePath: string) => readFileBytes(filePath))
+  ipcMain.handle('audio:getTrackDurations', (_event, filePaths: string[]) =>
+    readTrackDurations(filePaths)
+  )
   ipcMain.handle('library:getImportedFiles', () => readImportedFiles())
   ipcMain.handle('library:addImportedFiles', (_event, filePaths: string[]) =>
     addImportedFiles(filePaths)

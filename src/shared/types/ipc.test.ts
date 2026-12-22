@@ -6,6 +6,7 @@ const api: AppApi = {
   getHomeDirectory: () => Promise.resolve('/home/user'),
   listDirectory: () => Promise.resolve([]),
   readFileBytes: () => Promise.resolve(new ArrayBuffer(0)),
+  getTrackDurations: () => Promise.resolve({}),
   showOpenAudioFileDialog: () => Promise.resolve([]),
   getImportedFiles: () => Promise.resolve([]),
   addImportedFiles: () => Promise.resolve([]),

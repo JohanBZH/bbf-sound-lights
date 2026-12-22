@@ -139,6 +139,7 @@ export interface AppState {
   trackPositions: Record<string, number>
   setTrackPosition: (filePath: string, seconds: number) => void
   setTrackDuration: (filePath: string, seconds: number) => void
+  setTrackDurations: (durations: Record<string, number>) => void
 
   // Bumped whenever a playlist is saved/renamed/deleted, so PlaylistLibrary (which lists
   // saved playlists) knows to re-fetch even though the write happens in a sibling
@@ -430,6 +431,8 @@ export const useAppStore = create<AppState>()((set) => ({
   trackDurations: {},
   setTrackDuration: (filePath, seconds) =>
     set((state) => ({ trackDurations: { ...state.trackDurations, [filePath]: seconds } })),
+  setTrackDurations: (durations) =>
+    set((state) => ({ trackDurations: { ...state.trackDurations, ...durations } })),
   trackPositions: {},
   setTrackPosition: (filePath, seconds) =>
     set((state) => ({ trackPositions: { ...state.trackPositions, [filePath]: seconds } })),

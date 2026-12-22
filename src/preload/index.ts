@@ -8,6 +8,7 @@ const api: AppApi = {
   getHomeDirectory: () => ipcRenderer.invoke('fs:getHomeDirectory'),
   listDirectory: (dirPath) => ipcRenderer.invoke('fs:listDirectory', dirPath),
   readFileBytes: (filePath) => ipcRenderer.invoke('fs:readFileBytes', filePath),
+  getTrackDurations: (filePaths) => ipcRenderer.invoke('audio:getTrackDurations', filePaths),
   showOpenAudioFileDialog: () => ipcRenderer.invoke('dialog:showOpenAudioFileDialog'),
   getImportedFiles: () => ipcRenderer.invoke('library:getImportedFiles'),
   addImportedFiles: (filePaths) => ipcRenderer.invoke('library:addImportedFiles', filePaths),

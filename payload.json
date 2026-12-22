@@ -1,0 +1,18 @@
+{
+  "model": "nvidia/nemotron-3.5-bolt-e4b",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Which number is larger, 9.11 or 9.8?"
+    }
+  ],
+  "temperature": 1,
+  "top_p": 0.95,
+  "max_tokens": 1024,
+  "seed": 42,
+  "stream": true,
+  "parallel_tool_calls": true,
+  "chat_template_kwargs": {
+    "enable_thinking": true
+  }
+}
