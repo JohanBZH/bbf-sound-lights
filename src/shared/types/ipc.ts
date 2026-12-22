@@ -1,7 +1,14 @@
 import type { ImportedFile } from './importedFile'
 import type { Preset } from './preset'
 import type { Playlist } from './playlist'
-import type { LevelReport, MeterStatus, SoundcheckSettings, TakeResult, Vote } from './soundcheck'
+import type {
+  LevelReport,
+  MeterStatus,
+  SoundcheckSettings,
+  TakeResult,
+  Vote,
+  VoteDisplayState
+} from './soundcheck'
 
 export interface DirEntry {
   name: string
@@ -40,4 +47,11 @@ export interface AppApi {
   // Push channels from main (2 Hz levels, status changes). Each returns its unsubscribe.
   onSoundcheckLevel(listener: (report: LevelReport) => void): () => void
   onSoundcheckStatus(listener: (status: MeterStatus) => void): () => void
+  // Audience display window: opened by the operator on New vote, fed the latest phase.
+  openVoteDisplay(): Promise<void>
+  closeVoteDisplay(): Promise<void>
+  toggleVoteDisplayFrameless(): Promise<void>
+  updateVoteDisplay(state: VoteDisplayState): Promise<void>
+  getVoteDisplayState(): Promise<VoteDisplayState>
+  onVoteDisplayState(listener: (state: VoteDisplayState) => void): () => void
 }

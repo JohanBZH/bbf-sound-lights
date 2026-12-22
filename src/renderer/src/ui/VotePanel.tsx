@@ -10,6 +10,7 @@ import {
   summarizeVote
 } from '../../../shared/soundcheck/results'
 import { startSelectedTake, stopRunningTake } from '../soundcheck/soundcheckController'
+import { openVoteDisplay } from '../soundcheck/voteDisplayController'
 import type { SoundcheckNotice } from '../store/soundcheckSlice'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -64,12 +65,20 @@ export default function VotePanel(): React.JSX.Element {
     vote !== null && selectedTake !== null && vote.takes[selectedTake] !== null
   const count = Math.max(MIN_TAKES, Math.floor(Number(takeCount) || MIN_TAKES))
 
+  const startNewVote = (): void => {
+    newVote(count, new Date())
+    // Create the audience window after the vote exists so it opens on "Ready to vote?".
+    void openVoteDisplay().catch(() => {
+      // The display is a nice-to-have: a failure to open it must not block the vote itself.
+    })
+  }
+
   const handleNewVote = (): void => {
     if (vote && !complete && ranked.length > 0) {
       setConfirmNewVote(true)
       return
     }
-    newVote(count, new Date())
+    startNewVote()
   }
 
   const handleStart = (): void => {
@@ -242,8 +251,8 @@ export default function VotePanel(): React.JSX.Element {
         description="Its recorded takes are kept in the history."
         confirmLabel="New vote"
         onConfirm={() => {
-          newVote(count, new Date())
           setConfirmNewVote(false)
+          startNewVote()
         }}
       />
       <ConfirmDialog

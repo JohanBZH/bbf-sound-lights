@@ -13,6 +13,7 @@ import SoundcheckSettingsButton from './ui/SoundcheckSettingsButton'
 import FallbackWarning from './ui/FallbackWarning'
 import { initMicInput } from './audio/micInput'
 import { initSoundcheck } from './soundcheck/soundcheckController'
+import { initVoteDisplayController } from './soundcheck/voteDisplayController'
 import { flushQueueNotes } from './lib/flushQueueNotes'
 import PlaylistLibrary from './ui/PlaylistLibrary'
 import PlaylistPanel from './ui/PlaylistPanel'
@@ -40,7 +41,20 @@ function App(): React.JSX.Element {
     initLedScheduler()
     initMidiConnection()
     initMicInput()
+    initVoteDisplayController()
     void initSoundcheck()
+  }, [])
+
+  useEffect(() => {
+    // Escape closes the audience display when the operator window has focus. Radix dialogs
+    // call preventDefault() on Escape while open, so they keep priority over this shortcut.
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        void window.api.closeVoteDisplay()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
   useEffect(() => {

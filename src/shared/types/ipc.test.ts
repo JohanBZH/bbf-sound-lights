@@ -30,7 +30,13 @@ const api: AppApi = {
   startTake: () => Promise.resolve(),
   stopTake: () => Promise.resolve({ maxDbfs: null, durationMs: 0, clipped: false, device: null }),
   onSoundcheckLevel: () => () => {},
-  onSoundcheckStatus: () => () => {}
+  onSoundcheckStatus: () => () => {},
+  openVoteDisplay: () => Promise.resolve(),
+  closeVoteDisplay: () => Promise.resolve(),
+  toggleVoteDisplayFrameless: () => Promise.resolve(),
+  updateVoteDisplay: () => Promise.resolve(),
+  getVoteDisplayState: () => Promise.resolve({ phase: 'ready' }),
+  onVoteDisplayState: () => () => {}
 }
 
 describe('AppApi', () => {

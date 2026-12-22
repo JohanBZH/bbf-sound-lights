@@ -44,7 +44,9 @@ beforeEach(() => {
   api = {
     startTake: vi.fn(() => Promise.resolve()),
     stopTake: vi.fn(() => Promise.resolve(nextResult)),
-    writeVote: vi.fn(() => Promise.resolve())
+    writeVote: vi.fn(() => Promise.resolve()),
+    updateVoteDisplay: vi.fn(() => Promise.resolve()),
+    openVoteDisplay: vi.fn(() => Promise.resolve())
   }
   Object.defineProperty(window, 'api', { configurable: true, value: api })
   act(() => {
@@ -65,6 +67,7 @@ describe('VotePanel', () => {
 
     expect(screen.getAllByTestId(/^vote-take-/)).toHaveLength(4)
     expect(screen.getByTestId('vote-start')).toHaveTextContent('Start take 1')
+    expect(api.openVoteDisplay).toHaveBeenCalled()
   })
 
   it('runs a take end to end: start, stop, result stored and written', async () => {

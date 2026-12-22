@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, session, dialog } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, session, dialog, screen } from 'electron'
 import { join, basename } from 'path'
 import { promises as fs } from 'fs'
 import { homedir } from 'os'
@@ -11,7 +11,7 @@ import { readPreset, writePreset, listPresets, deletePreset } from './presetStor
 import type { Playlist } from '../shared/types/playlist'
 import { readPlaylist, writePlaylist, listPlaylists, deletePlaylist } from './playlistStore'
 import { readTrackDurations } from './trackMetadata'
-import type { SoundcheckSettings, Vote } from '../shared/types/soundcheck'
+import type { SoundcheckSettings, Vote, VoteDisplayState } from '../shared/types/soundcheck'
 import { listVotes, writeVote } from './voteStore'
 import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
 import { MeterService, type NativeMeter } from './meterService'
@@ -181,6 +181,78 @@ function registerPermissionHandlers(): void {
 }
 
 let mainWindow: BrowserWindow | null = null
+let voteDisplayWindow: BrowserWindow | null = null
+let voteDisplayState: VoteDisplayState = { phase: 'ready' }
+
+// Put the audience display in a normal framed, movable and resizable window on another screen
+// than the main window's display. Double-clicking its content toggles fullscreen (frameless);
+// leaving fullscreen restores the framed window.
+function createVoteDisplayWindow(): void {
+  if (voteDisplayWindow && !voteDisplayWindow.isDestroyed()) {
+    if (voteDisplayWindow.isMinimized()) voteDisplayWindow.restore()
+    voteDisplayWindow.show()
+    return
+  }
+
+  const displays = screen.getAllDisplays()
+  const mainDisplay = mainWindow
+    ? screen.getDisplayMatching(mainWindow.getBounds())
+    : screen.getPrimaryDisplay()
+  const otherDisplay = displays.find((display) => display.id !== mainDisplay.id)
+  const targetDisplay = otherDisplay ?? mainDisplay
+  const workArea = targetDisplay.workArea
+  const width = Math.min(Math.round(workArea.width * 0.8), 1600)
+  const height = Math.min(Math.round(workArea.height * 0.8), 900)
+
+  const window = new BrowserWindow({
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + (workArea.height - height) / 2),
+    width,
+    height,
+    frame: true,
+    resizable: true,
+    movable: true,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#000000',
+    title: 'Vote display',
+    ...(process.platform === 'linux' ? { icon } : {}),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+
+  window.once('ready-to-show', () => {
+    if (window.isDestroyed()) return
+    window.show()
+  })
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape') {
+      event.preventDefault()
+      window.close()
+    }
+  })
+  window.on('closed', () => {
+    if (voteDisplayWindow === window) voteDisplayWindow = null
+  })
+  window.webContents.setWindowOpenHandler((details) => {
+    shell.openExternal(details.url)
+    return { action: 'deny' }
+  })
+
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    const url = new URL(process.env['ELECTRON_RENDERER_URL'])
+    url.searchParams.set('display', 'vote')
+    window.loadURL(url.toString())
+  } else {
+    window.loadFile(join(__dirname, '../renderer/index.html'), { query: { display: 'vote' } })
+  }
+
+  voteDisplayWindow = window
+}
 
 function createWindow(): void {
   // Create the browser window.
@@ -214,6 +286,12 @@ function createWindow(): void {
   window.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
+  })
+
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null
+    // The audience display only makes sense alongside the operator window.
+    if (voteDisplayWindow && !voteDisplayWindow.isDestroyed()) voteDisplayWindow.close()
   })
 
   // HMR for renderer base on electron-vite cli.
@@ -294,6 +372,28 @@ app.whenReady().then(() => {
     'soundcheck:stopTake',
     () => meterService?.stopTake() ?? { maxDbfs: null, durationMs: 0, clipped: false, device: null }
   )
+  ipcMain.handle('voteDisplay:open', () => createVoteDisplayWindow())
+  ipcMain.handle('voteDisplay:close', () => {
+    if (voteDisplayWindow && !voteDisplayWindow.isDestroyed()) voteDisplayWindow.close()
+  })
+  ipcMain.handle('voteDisplay:toggleFrameless', () => {
+    const window = voteDisplayWindow
+    if (!window || window.isDestroyed()) return
+    if (window.isFullScreen()) {
+      window.setFullScreen(false)
+      window.setResizable(true)
+      window.setMovable(true)
+    } else {
+      window.setFullScreen(true)
+    }
+  })
+  ipcMain.handle('voteDisplay:update', (_event, state: VoteDisplayState) => {
+    voteDisplayState = state
+    if (voteDisplayWindow && !voteDisplayWindow.isDestroyed()) {
+      voteDisplayWindow.webContents.send('voteDisplay:state', state)
+    }
+  })
+  ipcMain.handle('voteDisplay:getState', () => voteDisplayState)
 
   createWindow()
   void startMeterService()

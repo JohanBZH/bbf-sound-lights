@@ -45,7 +45,13 @@ const api: AppApi = {
   startTake: () => ipcRenderer.invoke('soundcheck:startTake'),
   stopTake: () => ipcRenderer.invoke('soundcheck:stopTake'),
   onSoundcheckLevel: (listener) => subscribe('soundcheck:level', listener),
-  onSoundcheckStatus: (listener) => subscribe('soundcheck:status', listener)
+  onSoundcheckStatus: (listener) => subscribe('soundcheck:status', listener),
+  openVoteDisplay: () => ipcRenderer.invoke('voteDisplay:open'),
+  closeVoteDisplay: () => ipcRenderer.invoke('voteDisplay:close'),
+  toggleVoteDisplayFrameless: () => ipcRenderer.invoke('voteDisplay:toggleFrameless'),
+  updateVoteDisplay: (state) => ipcRenderer.invoke('voteDisplay:update', state),
+  getVoteDisplayState: () => ipcRenderer.invoke('voteDisplay:getState'),
+  onVoteDisplayState: (listener) => subscribe('voteDisplay:state', listener)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
