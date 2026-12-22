@@ -1,6 +1,7 @@
 # BBF Sound & Lights
 
 A DJ sample-trigger desktop app for the Hercules DJControl Instinct controller. Two independent decks, each with mode-switchable pad banks (Sampler / Loop / Hotcue / Effect) plus a live playlist queue per channel, mixed through a shared channel/EQ/crossfader chain.
+Evolutions are set as a global animation tool for small live events.
 
 ## Stack
 
