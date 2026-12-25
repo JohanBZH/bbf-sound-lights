@@ -34,7 +34,8 @@ export interface SoundcheckSlice {
   setMeterStatus: (status: MeterStatus) => void
   setLevelReport: (report: LevelReport) => void
   restoreVotes: (votes: Vote[]) => void
-  newVote: (takeCount: number, now: Date) => void
+  newVote: (takeCount: number, now: Date, labels?: string[]) => void
+  setVoteLabel: (index: number, value: string) => void
   selectTake: (index: number) => void
   takeStarted: () => void
   takeFinished: (result: TakeResult, now: Date) => void
@@ -119,18 +120,30 @@ export function createSoundcheckSlice(set: SetState): SoundcheckSlice {
         return { vote: null, selectedTake: null, history: votes }
       }),
 
-    newVote: (takeCount, now) =>
+    newVote: (takeCount, now, labels) =>
       patch((sc) => {
         const count = Math.max(MIN_TAKES, Math.floor(takeCount))
         const vote: Vote = {
           id: voteIdFromDate(now),
           createdAt: now.toISOString(),
           scale: sc.settings?.scale ?? { bottomDbfs: -50, topDbfs: -10 },
+          labels: Array.from({ length: count }, (_, index) => labels?.[index] ?? String(index + 1)),
           takes: Array.from({ length: count }, () => null)
         }
         // A vote with nothing measured was never written to disk; it simply disappears.
         const history = hasRecordedTake(sc.vote) ? [sc.vote!, ...sc.history] : sc.history
         return { vote, selectedTake: 0, history, notice: null }
+      }),
+
+    setVoteLabel: (index, value) =>
+      patch((sc) => {
+        if (!sc.vote || index < 0 || index >= sc.vote.takes.length) return {}
+        const labels = Array.from(
+          { length: sc.vote.takes.length },
+          (_, labelIndex) => sc.vote!.labels?.[labelIndex] ?? String(labelIndex + 1)
+        )
+        labels[index] = value
+        return { vote: { ...sc.vote, labels } }
       }),
 
     selectTake: (index) =>

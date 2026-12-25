@@ -6,7 +6,8 @@ import {
   nextEmptyTake,
   rankTakes,
   summarizeVote,
-  voteIdFromDate
+  voteIdFromDate,
+  voteLabels
 } from './results'
 import type { Vote, VoteTake } from '../types/soundcheck'
 
@@ -91,6 +92,14 @@ describe('summarizeVote', () => {
     expect(isComplete(vote([take(-30), null]))).toBe(false)
     expect(summary.complete).toBe(false)
     expect(summary.winner).toBeNull()
+  })
+})
+
+describe('voteLabels', () => {
+  it('falls back to 1..N when labels are missing, blank or shorter than the takes', () => {
+    const v = vote([take(-20), take(-21), take(-22)])
+    expect(voteLabels(v)).toEqual(['1', '2', '3'])
+    expect(voteLabels({ ...v, labels: ['Crowd', ' ', 'Jury'] })).toEqual(['Crowd', '2', 'Jury'])
   })
 })
 

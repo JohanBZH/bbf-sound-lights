@@ -12,6 +12,12 @@ const CONFETTI = Array.from({ length: 48 }, (_, index) => ({
   size: 8 + (index % 5) * 2
 }))
 
+function joinChoices(labels: string[]): string {
+  const clean = labels.map((label) => label.trim()).filter((label) => label !== '')
+  if (clean.length <= 1) return clean[0] ?? ''
+  return `${clean.slice(0, -1).join(', ')} ou ${clean[clean.length - 1]}`
+}
+
 function screenFor(state: VoteDisplayState): React.JSX.Element {
   if (state.phase === 'recording') {
     return (
@@ -25,7 +31,7 @@ function screenFor(state: VoteDisplayState): React.JSX.Element {
           className="vote-display__title vote-display__title--recording"
           data-testid="vote-display-title"
         >
-          Make some noise!
+          Faites du bruit pour {state.label}
         </h1>
         <div className="vote-display__bars" aria-hidden="true">
           {Array.from({ length: 9 }, (_, index) => (
@@ -40,7 +46,7 @@ function screenFor(state: VoteDisplayState): React.JSX.Element {
     return (
       <>
         <p className="vote-display__label" data-testid="vote-display-title">
-          Vote {state.takeNumber}:
+          Vote {state.label}:
         </p>
         <div className="vote-display__score" data-testid="vote-display-score">
           {state.score}
@@ -76,7 +82,7 @@ function screenFor(state: VoteDisplayState): React.JSX.Element {
           className="vote-display__title vote-display__title--winner"
           data-testid="vote-display-title"
         >
-          Vote {state.takeNumber} wins!
+          Vote {state.label} wins!
         </h1>
         <div
           className="vote-display__score vote-display__score--winner"
@@ -88,6 +94,7 @@ function screenFor(state: VoteDisplayState): React.JSX.Element {
     )
   }
 
+  const choices = joinChoices(state.labels)
   return (
     <>
       <div className="vote-display__halo" aria-hidden="true" />
@@ -95,16 +102,16 @@ function screenFor(state: VoteDisplayState): React.JSX.Element {
         className="vote-display__title vote-display__title--ready"
         data-testid="vote-display-title"
       >
-        Ready to vote?
+        {choices ? `Préparez-vous à voter pour ${choices}` : 'Préparez-vous à voter'}
       </h1>
     </>
   )
 }
 
-// Audience-facing screen opened on the second display by "New vote". It is passive: the
+// Audience-facing screen opened on the second display by "Start screen". It is passive: the
 // operator window drives the phase through voteDisplayController via the main process.
 export default function VoteDisplay(): React.JSX.Element {
-  const [state, setState] = useState<VoteDisplayState>({ phase: 'ready' })
+  const [state, setState] = useState<VoteDisplayState>({ phase: 'ready', labels: [] })
   const gotPush = useRef(false)
 
   useEffect(() => {

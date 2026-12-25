@@ -39,6 +39,7 @@ describe('votes and takes', () => {
     expect(sc().vote).toMatchObject({
       id: '2026-10-19T20-00-00-000Z',
       scale: { bottomDbfs: -50, topDbfs: -10 },
+      labels: ['1', '2', '3'],
       takes: [null, null, null]
     })
     expect(sc().selectedTake).toBe(0)
@@ -47,6 +48,17 @@ describe('votes and takes', () => {
   it('never creates a vote with fewer than 2 takes', () => {
     store().newVote(1, NOW)
     expect(sc().vote?.takes).toHaveLength(2)
+  })
+
+  it('stores custom vote labels and edits them in place', () => {
+    store().newVote(2, NOW, ['Pizza', 'Sushi'])
+    expect(sc().vote?.labels).toEqual(['Pizza', 'Sushi'])
+
+    store().setVoteLabel(1, 'Tacos')
+    expect(sc().vote?.labels).toEqual(['Pizza', 'Tacos'])
+
+    store().setVoteLabel(5, 'Out of range')
+    expect(sc().vote?.labels).toEqual(['Pizza', 'Tacos'])
   })
 
   it('stores a take result and auto-selects the next empty take', () => {

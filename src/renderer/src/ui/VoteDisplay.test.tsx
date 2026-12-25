@@ -27,7 +27,9 @@ function stubApi(getState: ReturnType<typeof vi.fn>): void {
 
 beforeEach(() => {
   listener = null
-  getVoteDisplayState = vi.fn(() => Promise.resolve<VoteDisplayState>({ phase: 'ready' }))
+  getVoteDisplayState = vi.fn(() =>
+    Promise.resolve<VoteDisplayState>({ phase: 'ready', labels: ['Pizza', 'Sushi'] })
+  )
   closeVoteDisplay = vi.fn(() => Promise.resolve())
   toggleVoteDisplayFrameless = vi.fn(() => Promise.resolve())
   stubApi(getVoteDisplayState)
@@ -36,10 +38,12 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('VoteDisplay', () => {
-  it('loads the current state and renders Ready to vote?', async () => {
+  it('loads the current state and renders the voting choices', async () => {
     render(<VoteDisplay />)
     await waitFor(() =>
-      expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Ready to vote?')
+      expect(screen.getByTestId('vote-display-title')).toHaveTextContent(
+        'Préparez-vous à voter pour Pizza ou Sushi'
+      )
     )
     expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'ready')
   })
@@ -48,16 +52,16 @@ describe('VoteDisplay', () => {
     stubApi(vi.fn(() => new Promise<VoteDisplayState>(() => {})))
     const { container } = render(<VoteDisplay />)
 
-    act(() => listener!({ phase: 'recording', takeNumber: 1 }))
-    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Make some noise!')
+    act(() => listener!({ phase: 'recording', takeNumber: 1, label: 'Pizza' }))
+    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Faites du bruit pour Pizza')
     expect(container.querySelector('.vote-display__bars')).not.toBeNull()
 
-    act(() => listener!({ phase: 'score', takeNumber: 1, score: 50 }))
-    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Vote 1:')
+    act(() => listener!({ phase: 'score', takeNumber: 1, label: 'Pizza', score: 50 }))
+    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Vote Pizza:')
     expect(screen.getByTestId('vote-display-score')).toHaveTextContent('50')
 
-    act(() => listener!({ phase: 'winner', takeNumber: 2, score: 75 }))
-    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Vote 2 wins!')
+    act(() => listener!({ phase: 'winner', takeNumber: 2, label: 'Sushi', score: 75 }))
+    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Vote Sushi wins!')
     expect(screen.getByTestId('vote-display-score')).toHaveTextContent('75')
     expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'winner')
   })

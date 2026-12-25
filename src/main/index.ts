@@ -182,7 +182,7 @@ function registerPermissionHandlers(): void {
 
 let mainWindow: BrowserWindow | null = null
 let voteDisplayWindow: BrowserWindow | null = null
-let voteDisplayState: VoteDisplayState = { phase: 'ready' }
+let voteDisplayState: VoteDisplayState = { phase: 'ready', labels: [] }
 
 // Put the audience display in a normal framed, movable and resizable window on another screen
 // than the main window's display. Double-clicking its content toggles fullscreen (frameless);

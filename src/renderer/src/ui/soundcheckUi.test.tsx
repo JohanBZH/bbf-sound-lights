@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom/vitest'
 import VotePanel from './VotePanel'
@@ -57,9 +57,13 @@ beforeEach(() => {
 })
 
 describe('VotePanel', () => {
-  it('creates a vote with the chosen number of takes', async () => {
+  it('creates a vote without opening the screen, then opens it from Start screen', async () => {
     const user = userEvent.setup()
     render(<VotePanel />)
+    expect(screen.getByLabelText('Vote 1 label')).toHaveValue('1')
+    expect(screen.getByLabelText('Vote 2 label')).toHaveValue('2')
+    expect(screen.queryByRole('button', { name: /start screen/i })).not.toBeInTheDocument()
+
     const input = screen.getByLabelText('Number of takes')
     await user.clear(input)
     await user.type(input, '4')
@@ -67,7 +71,33 @@ describe('VotePanel', () => {
 
     expect(screen.getAllByTestId(/^vote-take-/)).toHaveLength(4)
     expect(screen.getByTestId('vote-start')).toHaveTextContent('Start take 1')
-    expect(api.openVoteDisplay).toHaveBeenCalled()
+    expect(api.openVoteDisplay).not.toHaveBeenCalled()
+
+    const startScreen = screen.getByRole('button', { name: /start screen/i })
+    await user.click(startScreen)
+    await waitFor(() => expect(api.openVoteDisplay).toHaveBeenCalled())
+  })
+
+  it('uses free-text vote labels and updates the current vote as they are edited', async () => {
+    const user = userEvent.setup()
+    render(<VotePanel />)
+    const firstLabel = screen.getByLabelText('Vote 1 label')
+    const secondLabel = screen.getByLabelText('Vote 2 label')
+    await user.clear(firstLabel)
+    await user.type(firstLabel, 'Pizza')
+    await user.clear(secondLabel)
+    await user.type(secondLabel, 'Sushi')
+
+    await user.click(screen.getByRole('button', { name: /new vote/i }))
+    expect(store().soundcheck.vote?.labels).toEqual(['Pizza', 'Sushi'])
+    expect(screen.getByTestId('vote-take-1')).toHaveTextContent('Pizza')
+    expect(screen.getByTestId('vote-take-2')).toHaveTextContent('Sushi')
+
+    const updatedFirstLabel = screen.getByLabelText('Vote 1 label')
+    await user.clear(updatedFirstLabel)
+    await user.type(updatedFirstLabel, 'Tacos')
+    expect(store().soundcheck.vote?.labels?.[0]).toBe('Tacos')
+    expect(screen.getByTestId('vote-take-1')).toHaveTextContent('Tacos')
   })
 
   it('runs a take end to end: start, stop, result stored and written', async () => {

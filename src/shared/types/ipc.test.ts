@@ -35,7 +35,7 @@ const api: AppApi = {
   closeVoteDisplay: () => Promise.resolve(),
   toggleVoteDisplayFrameless: () => Promise.resolve(),
   updateVoteDisplay: () => Promise.resolve(),
-  getVoteDisplayState: () => Promise.resolve({ phase: 'ready' }),
+  getVoteDisplayState: () => Promise.resolve({ phase: 'ready', labels: [] }),
   onVoteDisplayState: () => () => {}
 }
 

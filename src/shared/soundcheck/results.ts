@@ -6,6 +6,14 @@ export const TOO_CLOSE_DB = 1
 
 export const MIN_TAKES = 2
 
+/** Editable display labels for each take, defaulting to "1".."N" (also for old vote files). */
+export function voteLabels(vote: Vote): string[] {
+  return vote.takes.map((_, index) => {
+    const label = vote.labels?.[index]?.trim()
+    return label ? label : String(index + 1)
+  })
+}
+
 /**
  * Display transform only (FR23): linear in dB, clamped at 0, deliberately not clamped at 100.
  * Never use it for ranking -- two scores above the top of the scale stay distinct in dBFS.

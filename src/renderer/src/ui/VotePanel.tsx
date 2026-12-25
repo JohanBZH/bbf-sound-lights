@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Circle, Plus, Square, TriangleAlert, Trophy } from 'lucide-react'
+import { Circle, Monitor, Plus, Square, TriangleAlert, Trophy } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import {
   MIN_TAKES,
@@ -7,7 +7,8 @@ import {
   isComplete,
   isTooClose,
   rankTakes,
-  summarizeVote
+  summarizeVote,
+  voteLabels
 } from '../../../shared/soundcheck/results'
 import { startSelectedTake, stopRunningTake } from '../soundcheck/soundcheckController'
 import { openVoteDisplay } from '../soundcheck/voteDisplayController'
@@ -49,10 +50,14 @@ export default function VotePanel(): React.JSX.Element {
   const history = useAppStore((state) => state.soundcheck.history)
   const meterRunning = useAppStore((state) => state.soundcheck.status?.state === 'running')
   const newVote = useAppStore((state) => state.newVote)
+  const setVoteLabel = useAppStore((state) => state.setVoteLabel)
   const selectTake = useAppStore((state) => state.selectTake)
   const dismissNotice = useAppStore((state) => state.dismissSoundcheckNotice)
 
   const [takeCount, setTakeCount] = useState(String(MIN_TAKES))
+  const [draftLabels, setDraftLabels] = useState<string[]>(() =>
+    Array.from({ length: MIN_TAKES }, (_, index) => String(index + 1))
+  )
   const [confirmNewVote, setConfirmNewVote] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
 
@@ -64,10 +69,33 @@ export default function VotePanel(): React.JSX.Element {
   const selectedHasResult =
     vote !== null && selectedTake !== null && vote.takes[selectedTake] !== null
   const count = Math.max(MIN_TAKES, Math.floor(Number(takeCount) || MIN_TAKES))
+  const displayLabels = vote ? voteLabels(vote) : []
+  const labelsForInputs = Array.from({ length: count }, (_, index) =>
+    vote && index < vote.takes.length
+      ? (vote.labels?.[index] ?? String(index + 1))
+      : (draftLabels[index] ?? String(index + 1))
+  )
+
+  const handleLabelChange = (index: number, value: string): void => {
+    if (vote && index < vote.takes.length) {
+      setVoteLabel(index, value)
+      return
+    }
+    setDraftLabels((previous) => {
+      const next = Array.from(
+        { length: Math.max(previous.length, index + 1) },
+        (_, labelIndex) => previous[labelIndex] ?? String(labelIndex + 1)
+      )
+      next[index] = value
+      return next
+    })
+  }
 
   const startNewVote = (): void => {
-    newVote(count, new Date())
-    // Create the audience window after the vote exists so it opens on "Ready to vote?".
+    newVote(count, new Date(), labelsForInputs)
+  }
+
+  const handleOpenDisplay = (): void => {
     void openVoteDisplay().catch(() => {
       // The display is a nice-to-have: a failure to open it must not block the vote itself.
     })
@@ -112,6 +140,28 @@ export default function VotePanel(): React.JSX.Element {
           <Plus />
           New vote
         </Button>
+        {vote && (
+          <Button type="button" size="sm" variant="secondary" onClick={handleOpenDisplay}>
+            <Monitor />
+            Start screen
+          </Button>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <span className="text-xs text-text-muted">Vote labels</span>
+        <div className="flex flex-wrap gap-1.5">
+          {Array.from({ length: count }, (_, index) => (
+            <Input
+              key={index}
+              aria-label={`Vote ${index + 1} label`}
+              value={labelsForInputs[index]}
+              placeholder={String(index + 1)}
+              onChange={(event) => handleLabelChange(index, event.target.value)}
+              className="h-8 w-24"
+            />
+          ))}
+        </div>
       </div>
 
       {!vote ? (
@@ -140,7 +190,12 @@ export default function VotePanel(): React.JSX.Element {
                       leading && 'text-quaternary'
                     )}
                   >
-                    <span className="w-6 font-semibold">{label}</span>
+                    <span
+                      className="min-w-6 max-w-24 truncate font-semibold"
+                      title={displayLabels[index]}
+                    >
+                      {displayLabels[index] ?? label}
+                    </span>
                     {take ? (
                       <>
                         <span className="w-10 text-base font-semibold">

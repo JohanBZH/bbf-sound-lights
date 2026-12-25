@@ -77,6 +77,8 @@ export interface Vote {
   createdAt: string
   // Snapshot of the settings' scale when the vote was created (FR23).
   scale: ScaleRange
+  // Optional for votes saved before editable display labels existed; fallback is "1".."N".
+  labels?: string[]
   // One slot per take, labelled by position + 1; null = not recorded yet.
   takes: (VoteTake | null)[]
 }
@@ -84,7 +86,7 @@ export interface Vote {
 // Audience-facing projection window. Pushed from the operator window to the main process,
 // which caches the latest state and relays it to the display window.
 export type VoteDisplayState =
-  | { phase: 'ready' }
-  | { phase: 'recording'; takeNumber: number }
-  | { phase: 'score'; takeNumber: number; score: number }
-  | { phase: 'winner'; takeNumber: number; score: number }
+  | { phase: 'ready'; labels: string[] }
+  | { phase: 'recording'; takeNumber: number; label: string }
+  | { phase: 'score'; takeNumber: number; label: string; score: number }
+  | { phase: 'winner'; takeNumber: number; label: string; score: number }
