@@ -32,6 +32,7 @@
     "@base-ui/react": "^1.6.0",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
+    "@fontsource/cinzel": "^6.0.0",
     "audio-addon": "file:audio-input",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

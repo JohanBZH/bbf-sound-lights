@@ -83,10 +83,27 @@ export interface Vote {
   takes: (VoteTake | null)[]
 }
 
+// One option on the audience screen: its name and how full its bar is.
+export interface VoteDisplayBar {
+  label: string
+  // 0 to 1. null: this option has not been heard yet.
+  level: number | null
+}
+
 // Audience-facing projection window. Pushed from the operator window to the main process,
 // which caches the latest state and relays it to the display window.
+//
+// The public is asked to choose between options, not to elect a winner: no phase carries a
+// score, and a result too close to tell apart is its own outcome ('shared'), not a win by a
+// hair.
 export type VoteDisplayState =
+  // The options are announced.
   | { phase: 'ready'; labels: string[] }
+  // The public is being listened to for one option.
   | { phase: 'recording'; takeNumber: number; label: string }
-  | { phase: 'score'; takeNumber: number; label: string; score: number }
-  | { phase: 'winner'; takeNumber: number; label: string; score: number }
+  // That option was heard: its bar joins the others, for a few seconds.
+  | { phase: 'heard'; takeNumber: number; bars: VoteDisplayBar[] }
+  // Every option was heard and one stands out.
+  | { phase: 'choice'; takeNumber: number; bars: VoteDisplayBar[] }
+  // Every option was heard and the loudest ones cannot be told apart.
+  | { phase: 'shared'; takeNumbers: number[]; bars: VoteDisplayBar[] }

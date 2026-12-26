@@ -37,33 +37,132 @@ beforeEach(() => {
 
 afterEach(cleanup)
 
+const BARS = [
+  { label: 'Pizza', level: 0.5 },
+  { label: 'Sushi', level: 0.75 }
+]
+
+/** Renders the display and returns a way to push states to it, like the main process does. */
+function renderDisplay(): (state: VoteDisplayState) => void {
+  stubApi(vi.fn(() => new Promise<VoteDisplayState>(() => {})))
+  render(<VoteDisplay />)
+  return (state) => act(() => listener!(state))
+}
+
+const title = (): HTMLElement => screen.getByTestId('vote-display-title')
+const subtitle = (): HTMLElement => screen.getByTestId('vote-display-subtitle')
+const choices = (): HTMLElement => screen.getByTestId('vote-display-choices')
+const bar = (takeNumber: number): HTMLElement =>
+  screen.getByTestId(`vote-display-bar-${takeNumber}`)
+const levelOf = (takeNumber: number): string =>
+  bar(takeNumber)
+    .querySelector<HTMLElement>('.vote-display__bar-fill')!
+    .style.getPropertyValue('--level')
+
 describe('VoteDisplay', () => {
-  it('loads the current state and renders the voting choices', async () => {
+  it('loads the current state and announces the options', async () => {
     render(<VoteDisplay />)
-    await waitFor(() =>
-      expect(screen.getByTestId('vote-display-title')).toHaveTextContent(
-        'Préparez-vous à voter pour Pizza ou Sushi'
-      )
-    )
+    await waitFor(() => expect(title()).toHaveTextContent('Faites votre choix'))
+    expect(choices()).toHaveTextContent('Pizza/Sushi')
     expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'ready')
   })
 
-  it('renders the recording, score and winner phases pushed by the main process', () => {
-    stubApi(vi.fn(() => new Promise<VoteDisplayState>(() => {})))
-    const { container } = render(<VoteDisplay />)
+  it('separates the options with a slash, without "ou" or commas', () => {
+    const push = renderDisplay()
+    push({ phase: 'ready', labels: ['Pizza', ' Sushi ', 'Tacos'] })
+    expect(choices().textContent).toBe('Pizza/Sushi/Tacos')
+    expect(choices().querySelectorAll('.vote-display__choice-separator')).toHaveLength(2)
+  })
 
-    act(() => listener!({ phase: 'recording', takeNumber: 1, label: 'Pizza' }))
-    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Faites du bruit pour Pizza')
-    expect(container.querySelector('.vote-display__bars')).not.toBeNull()
+  it('leaves out an option with no name instead of showing an empty slot', () => {
+    const push = renderDisplay()
+    push({ phase: 'ready', labels: ['Pizza', '  ', 'Tacos'] })
+    expect(choices().textContent).toBe('Pizza/Tacos')
+  })
 
-    act(() => listener!({ phase: 'score', takeNumber: 1, label: 'Pizza', score: 50 }))
-    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Vote Pizza:')
-    expect(screen.getByTestId('vote-display-score')).toHaveTextContent('50')
+  it('names three options sharing the choice the way French does', () => {
+    const push = renderDisplay()
+    push({
+      phase: 'shared',
+      takeNumbers: [1, 2, 3],
+      bars: [...BARS, { label: 'Tacos', level: 0.74 }]
+    })
+    expect(subtitle()).toHaveTextContent('entre Pizza, Sushi et Tacos')
+  })
 
-    act(() => listener!({ phase: 'winner', takeNumber: 2, label: 'Sushi', score: 75 }))
-    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('Vote Sushi wins!')
-    expect(screen.getByTestId('vote-display-score')).toHaveTextContent('75')
-    expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'winner')
+  it('announces a choice with no options named yet', () => {
+    const push = renderDisplay()
+    push({ phase: 'ready', labels: [] })
+    expect(title()).toHaveTextContent('Faites votre choix')
+    expect(screen.queryByTestId('vote-display-choices')).toBeNull()
+  })
+
+  it('asks who chooses an option while the public is listened to', () => {
+    const push = renderDisplay()
+    push({ phase: 'recording', takeNumber: 1, label: 'Pizza' })
+    // The space before the question mark is a non-breaking one.
+    expect(title().textContent).toBe('Qui choisit Pizza\u00a0?')
+    expect(subtitle().textContent).toBe('Faites-vous entendre\u00a0!')
+  })
+
+  it('shows an option that was heard as a bar among the others, the rest still empty', () => {
+    const push = renderDisplay()
+    push({
+      phase: 'heard',
+      takeNumber: 1,
+      bars: [
+        { label: 'Pizza', level: 0.5 },
+        { label: 'Sushi', level: null }
+      ]
+    })
+
+    expect(screen.getByTestId('vote-display-kicker')).toHaveTextContent('C’est entendu')
+    expect(title()).toHaveTextContent('Pizza')
+    expect(bar(1)).toHaveAttribute('data-lit', 'true')
+    expect(bar(1)).toHaveAttribute('data-heard', 'true')
+    expect(levelOf(1)).toBe('0.5')
+    expect(bar(2)).toHaveAttribute('data-lit', 'false')
+    expect(bar(2)).toHaveAttribute('data-heard', 'false')
+    expect(bar(2)).toHaveTextContent('Sushi')
+  })
+
+  it('names the choice when one option stands out', () => {
+    const push = renderDisplay()
+    push({ phase: 'choice', takeNumber: 2, bars: BARS })
+
+    expect(screen.getByTestId('vote-display-kicker')).toHaveTextContent('Votre choix')
+    expect(title()).toHaveTextContent('Sushi')
+    expect(bar(2)).toHaveAttribute('data-lit', 'true')
+    expect(bar(1)).toHaveAttribute('data-lit', 'false')
+    expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'choice')
+  })
+
+  it('says the choice is shared, between which options, and names none as chosen', () => {
+    const push = renderDisplay()
+    push({ phase: 'shared', takeNumbers: [1, 2], bars: BARS })
+
+    expect(title()).toHaveTextContent('Le choix est partagé')
+    expect(subtitle()).toHaveTextContent('entre Pizza et Sushi')
+    expect(bar(1)).toHaveAttribute('data-lit', 'true')
+    expect(bar(2)).toHaveAttribute('data-lit', 'true')
+  })
+
+  // The public chooses: the screen has no score, no number, and nobody "wins".
+  it('never shows a score or speaks of winning, in any phase', () => {
+    const push = renderDisplay()
+    const states: VoteDisplayState[] = [
+      { phase: 'ready', labels: ['Pizza', 'Sushi'] },
+      { phase: 'recording', takeNumber: 1, label: 'Pizza' },
+      { phase: 'heard', takeNumber: 1, bars: BARS },
+      { phase: 'choice', takeNumber: 2, bars: BARS },
+      { phase: 'shared', takeNumbers: [1, 2], bars: BARS }
+    ]
+    for (const state of states) {
+      push(state)
+      const text = screen.getByTestId('vote-display').textContent ?? ''
+      expect(text).not.toMatch(/\d/)
+      expect(text).not.toMatch(/win|gagn|vainqueur|score|vote/i)
+    }
   })
 
   it('asks the main process to close the window on Escape', () => {

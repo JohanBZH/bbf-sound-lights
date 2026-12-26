@@ -1,292 +1,191 @@
+/* The audience screen. Sober on purpose: dark stone, white lettering, and no motion beyond a
+   fade when the screen changes. The stone is drawn here, with no image file: two layers of
+   SVG noise (fine grain, broad mottling), two faint uneven patches of light, and a vignette.
+   Each noise filter is told to cover exactly its tile (x, y, width, height): left to its
+   default region, 10% larger on every side, the tiles do not join and a seam shows. */
 .vote-display {
+  --ink: #f4f1ea;
   position: fixed;
   inset: 0;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: #09090f;
-  color: #ffffff;
+  color: var(--ink);
   text-align: center;
   user-select: none;
+  font-family:
+    'Cinzel', 'Trajan Pro', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  background-color: #1a1b1e;
+  background-image:
+    radial-gradient(ellipse at 50% 46%, transparent 30%, rgba(0, 0, 0, 0.78) 100%),
+    radial-gradient(ellipse at 20% 26%, rgba(150, 154, 162, 0.1), transparent 55%),
+    radial-gradient(ellipse at 80% 72%, rgba(128, 118, 106, 0.09), transparent 50%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.78  0 0 0 0 0.78  0 0 0 0 0.8  0.42 0.42 0.42 0 -0.5'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='900'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.011' numOctaves='5' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.9 0.9 0.9 0 -0.95'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+}
+
+.vote-display__screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3.2vh;
+  width: 100%;
+  padding: 0 6vw;
+  animation: vote-display-appear 700ms ease-out both;
+}
+
+.vote-display__kicker {
+  margin: 0;
+  font-size: clamp(1.1rem, 2.6vw, 2.8rem);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: rgb(from var(--ink) r g b / 0.62);
 }
 
 .vote-display__title {
-  position: relative;
-  z-index: 2;
   margin: 0;
-  padding: 0 4vw;
-  font-size: clamp(3rem, 11vw, 11rem);
-  font-weight: 900;
-  line-height: 1.02;
-  letter-spacing: -0.03em;
-}
-
-.vote-display__label {
-  position: relative;
-  z-index: 2;
-  margin: 0 0 1vh;
-  font-size: clamp(1.8rem, 5vw, 5rem);
-  font-weight: 800;
+  /* Sized on the width and on the height: a wide, short window must not push it out. */
+  font-size: clamp(2.4rem, min(7.5vw, 14vh), 8.5rem);
+  font-weight: 700;
+  line-height: 1.1;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.78);
-}
-
-.vote-display__score {
-  position: relative;
-  z-index: 2;
-  font-size: clamp(6rem, 26vw, 26rem);
-  font-weight: 900;
-  line-height: 0.9;
-  font-variant-numeric: tabular-nums;
-  background: linear-gradient(120deg, #ffbe0b 0%, #fb5607 45%, #ff006e 100%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  animation: vote-display-pop 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both;
-}
-
-/* Ready: calm breathing halo. */
-.vote-display--ready {
-  background: radial-gradient(circle at 50% 50%, #1d1d42 0%, #09090f 65%);
-}
-
-.vote-display__halo {
-  position: absolute;
-  width: 42vmin;
-  height: 42vmin;
-  border-radius: 9999px;
-  background: radial-gradient(circle, rgba(58, 134, 255, 0.5), rgba(131, 56, 236, 0) 70%);
-  animation: vote-display-breathe 2.8s ease-in-out infinite;
-}
-
-.vote-display__title--ready {
-  animation: vote-display-breathe 2.8s ease-in-out infinite;
-}
-
-/* Recording: colorful shifting gradient, floating blobs, bouncing bars. */
-.vote-display--recording {
-  background: linear-gradient(120deg, #ff006e, #fb5607, #ffbe0b, #06d6a0, #3a86ff, #8338ec);
-  background-size: 400% 400%;
-  animation: vote-display-gradient 2.2s ease infinite;
-}
-
-.vote-display__blobs {
-  position: absolute;
-  inset: 0;
-  filter: blur(60px);
-  opacity: 0.75;
-}
-
-.vote-display__blobs span {
-  position: absolute;
-  width: 34vmax;
-  height: 34vmax;
-  border-radius: 9999px;
-  animation: vote-display-float 3.6s ease-in-out infinite alternate;
-}
-
-.vote-display__blobs span:nth-child(1) {
-  top: -8%;
-  left: -6%;
-  background: #ff006e;
-}
-
-.vote-display__blobs span:nth-child(2) {
-  right: -8%;
-  bottom: -10%;
-  background: #3a86ff;
-  animation-delay: -1.2s;
-}
-
-.vote-display__blobs span:nth-child(3) {
-  top: 28%;
-  right: 28%;
-  background: #ffbe0b;
-  animation-delay: -2.1s;
-}
-
-.vote-display__title--recording {
-  color: #ffffff;
+  overflow-wrap: anywhere;
+  /* Lettering cut into the stone: a dark edge below, a soft shadow around. */
   text-shadow:
-    0 0 30px rgba(255, 255, 255, 0.65),
-    0 8px 0 rgba(0, 0, 0, 0.18);
-  animation: vote-display-bounce 0.7s ease-in-out infinite alternate;
+    0 0.04em 0 rgba(0, 0, 0, 0.7),
+    0 0 0.5em rgba(0, 0, 0, 0.6);
+}
+
+/* With the bars below it, the title leaves them room. */
+.vote-display--heard .vote-display__title,
+.vote-display--choice .vote-display__title,
+.vote-display--shared .vote-display__title {
+  font-size: clamp(2.2rem, min(6vw, 10vh), 7rem);
+}
+
+.vote-display__rule {
+  width: min(38vw, 34rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(from var(--ink) r g b / 0.55), transparent);
+}
+
+.vote-display__subtitle {
+  margin: 0;
+  font-size: clamp(1.4rem, 3.6vw, 4rem);
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  color: rgb(from var(--ink) r g b / 0.84);
+}
+
+/* The options, on the announcement: what the public has to read, so nearly as large as the
+   title. A list too long for one line breaks between two options. */
+.vote-display__choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.15em 0;
+  margin: 0;
+  font-size: clamp(1.8rem, min(5.2vw, 10vh), 6.5rem);
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+}
+
+.vote-display__choice {
+  white-space: nowrap;
+}
+
+.vote-display__choice-separator {
+  margin: 0 0.45em;
+  color: rgb(from var(--ink) r g b / 0.45);
+}
+
+/* While the public is listened to, the rule under the question slowly brightens and dims.
+   It is the only thing on the screen that moves by itself. */
+.vote-display--recording .vote-display__rule {
+  animation: vote-display-listen 3.2s ease-in-out infinite;
 }
 
 .vote-display__bars {
-  position: absolute;
-  bottom: 7vh;
-  z-index: 2;
   display: flex;
   align-items: flex-end;
-  gap: 1.1vw;
-  height: 16vh;
+  justify-content: center;
+  gap: clamp(1.5rem, 5vw, 6rem);
+  margin: 1vh 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.vote-display__bars span {
-  width: 2.4vw;
-  min-width: 10px;
-  height: 100%;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
-  transform-origin: bottom;
-  animation: vote-display-bar 0.8s ease-in-out infinite alternate;
-  animation-delay: calc(var(--i) * -0.11s);
+.vote-display__bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.6vh;
+  min-width: 0;
+  max-width: 26vw;
 }
 
-/* Score: punchy pop-in. */
-.vote-display--score {
-  background: radial-gradient(circle at 50% 42%, #2b1d4d 0%, #09090f 68%);
+.vote-display__bar-track {
+  position: relative;
+  width: clamp(2.5rem, 6vw, 7rem);
+  height: 30vh;
+  border: 1px solid rgb(from var(--ink) r g b / 0.22);
+  background: rgba(0, 0, 0, 0.3);
 }
 
-/* Winner: golden glow, rotating rays, falling confetti, trophy-style pop. */
-.vote-display--winner {
-  background: radial-gradient(circle at 50% 45%, #5c3a00 0%, #1a0f00 52%, #050300 100%);
-}
-
-.vote-display__rays {
-  position: absolute;
-  width: 150vmax;
-  height: 150vmax;
-  background: repeating-conic-gradient(
-    from 0deg,
-    rgba(255, 190, 11, 0.18) 0deg 10deg,
-    transparent 10deg 20deg
-  );
-  border-radius: 9999px;
-  animation: vote-display-spin 18s linear infinite;
-}
-
-.vote-display__label--winner {
-  color: #ffbe0b;
-  letter-spacing: 0.3em;
-  text-shadow: 0 0 24px rgba(255, 190, 11, 0.8);
-  animation: vote-display-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
-}
-
-.vote-display__title--winner {
-  background: linear-gradient(180deg, #fff3c4 0%, #ffbe0b 48%, #fb5607 100%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 28px rgba(255, 190, 11, 0.55));
-  animation:
-    vote-display-pop 0.65s cubic-bezier(0.2, 1.6, 0.4, 1) both,
-    vote-display-glow 1.8s ease-in-out 0.65s infinite alternate;
-}
-
-.vote-display__score--winner {
-  background: linear-gradient(180deg, #fff3c4 0%, #ffbe0b 60%, #fb5607 100%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  animation:
-    vote-display-pop 0.8s 0.15s cubic-bezier(0.2, 1.6, 0.4, 1) both,
-    vote-display-glow 1.8s ease-in-out 0.95s infinite alternate;
-}
-
-.vote-display__confetti {
+.vote-display__bar-fill {
   position: absolute;
   inset: 0;
-  z-index: 1;
-  pointer-events: none;
+  transform-origin: bottom;
+  /* A level of 0 still leaves a sliver: "heard, and quiet" must not look like "not heard". */
+  transform: scaleY(max(var(--level), 0.012));
+  background: rgb(from var(--ink) r g b / 0.34);
 }
 
-.vote-display__confetti span {
-  position: absolute;
-  top: -8vh;
-  border-radius: 2px;
-  opacity: 0;
-  animation: vote-display-confetti var(--duration) linear var(--delay) infinite;
+.vote-display__bar[data-heard='false'] .vote-display__bar-fill {
+  display: none;
 }
 
-@keyframes vote-display-gradient {
-  0% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-  100% {
-    background-position: 0% 50%;
+.vote-display__bar[data-lit='true'] .vote-display__bar-fill {
+  background: var(--ink);
+}
+
+/* The bar of the option just heard rises once. On the outcome nothing rises again. */
+.vote-display--heard .vote-display__bar[data-lit='true'] .vote-display__bar-fill {
+  animation: vote-display-rise 900ms ease-out both;
+}
+
+.vote-display__bar-label {
+  font-size: clamp(1rem, 2.4vw, 2.6rem);
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+  color: rgb(from var(--ink) r g b / 0.58);
+}
+
+.vote-display__bar[data-lit='true'] .vote-display__bar-label {
+  color: var(--ink);
+}
+
+@keyframes vote-display-appear {
+  from {
+    opacity: 0;
   }
 }
 
-@keyframes vote-display-breathe {
+@keyframes vote-display-listen {
   0%,
   100% {
-    transform: scale(0.97);
-    opacity: 0.75;
+    opacity: 0.35;
   }
   50% {
-    transform: scale(1.04);
     opacity: 1;
   }
 }
 
-@keyframes vote-display-float {
-  0% {
-    transform: translate3d(-4vw, -3vh, 0) scale(0.9);
-  }
-  100% {
-    transform: translate3d(5vw, 4vh, 0) scale(1.15);
-  }
-}
-
-@keyframes vote-display-bounce {
-  0% {
-    transform: translateY(1.2vh) scale(0.97) rotate(-1deg);
-  }
-  100% {
-    transform: translateY(-1.2vh) scale(1.04) rotate(1deg);
-  }
-}
-
-@keyframes vote-display-bar {
-  0% {
-    transform: scaleY(0.2);
-  }
-  100% {
-    transform: scaleY(1);
-  }
-}
-
-@keyframes vote-display-pop {
-  0% {
-    transform: scale(0.35);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes vote-display-glow {
-  0% {
-    filter: drop-shadow(0 0 18px rgba(255, 190, 11, 0.45));
-  }
-  100% {
-    filter: drop-shadow(0 0 52px rgba(255, 190, 11, 0.95));
-  }
-}
-
-@keyframes vote-display-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes vote-display-confetti {
-  0% {
-    transform: translate3d(0, 0, 0) rotate(var(--rotate));
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(6vw, 118vh, 0) rotate(calc(var(--rotate) + 720deg));
-    opacity: 0;
+@keyframes vote-display-rise {
+  from {
+    transform: scaleY(0);
   }
 }
 

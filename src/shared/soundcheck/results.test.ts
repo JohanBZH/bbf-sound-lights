@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  barLevels,
   dbfsToScore,
   isComplete,
   isTooClose,
+  leadingTakes,
   nextEmptyTake,
   rankTakes,
   summarizeVote,
@@ -64,6 +66,53 @@ describe('isTooClose', () => {
     expect(isTooClose(rankTakes(vote([take(-20), take(-20.6)])))).toBe(true)
     expect(isTooClose(rankTakes(vote([take(-20), take(-21.5)])))).toBe(false)
     expect(isTooClose(rankTakes(vote([take(-20), null])))).toBe(false)
+  })
+})
+
+describe('leadingTakes', () => {
+  const labels = (takes: (VoteTake | null)[]): number[] =>
+    leadingTakes(rankTakes(vote(takes))).map((entry) => entry.label)
+
+  it('is the loudest take alone when the next one is a full dB below', () => {
+    expect(labels([take(-21), take(-20)])).toEqual([2])
+    expect(labels([take(-20), take(-30), take(-25)])).toEqual([1])
+  })
+
+  it('is every take less than 1 dB below the loudest', () => {
+    expect(labels([take(-20.5), take(-35), take(-20), take(-20.99)])).toEqual([3, 1, 4])
+  })
+
+  it('is empty when nothing was recorded', () => {
+    expect(labels([null, null])).toEqual([])
+  })
+})
+
+describe('barLevels', () => {
+  it('is linear in dB between the bottom and the top of the scale', () => {
+    expect(barLevels(vote([take(-50), take(-30), take(-10)]))).toEqual([0, 0.5, 1])
+  })
+
+  it('leaves a take that is not recorded without a level', () => {
+    expect(barLevels(vote([take(-30), null]))).toEqual([0.5, null])
+    expect(barLevels(vote([null, null]))).toEqual([null, null])
+  })
+
+  it('never goes below empty', () => {
+    expect(barLevels(vote([take(-80), take(-30)]))).toEqual([0, 0.5])
+  })
+
+  // A score is allowed to pass 100. A bar is not: the loudest take becomes "full" and the
+  // others are drawn against it, so two takes above the scale still differ.
+  it('stretches the scale to the loudest take when it is above the top', () => {
+    const levels = barLevels(vote([take(0), take(-5), take(-30)]))
+    expect(levels[0]).toBe(1)
+    expect(levels[1]).toBeCloseTo(0.9)
+    expect(levels[2]).toBeCloseTo(0.4)
+  })
+
+  it('draws nothing for a scale that has no height', () => {
+    const flat: Vote = { ...vote([take(-30), take(-60)]), scale: { bottomDbfs: -20, topDbfs: -40 } }
+    expect(barLevels(flat)).toEqual([0, 0])
   })
 })
 

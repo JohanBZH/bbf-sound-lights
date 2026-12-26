@@ -45,8 +45,34 @@ export function isComplete(vote: Vote): boolean {
   return vote.takes.length > 0 && vote.takes.every((take) => take !== null)
 }
 
+/**
+ * The takes that cannot be told apart from the loudest one: a single take when the choice is
+ * clear, several when it is shared. `ranked` is the result of rankTakes.
+ */
+export function leadingTakes(ranked: RankedTake[]): RankedTake[] {
+  return ranked.filter((entry) => entry.gapDb < TOO_CLOSE_DB)
+}
+
 export function isTooClose(ranked: RankedTake[]): boolean {
-  return ranked.length >= 2 && ranked[1].gapDb < TOO_CLOSE_DB
+  return leadingTakes(ranked).length >= 2
+}
+
+/**
+ * Display transform only: how full each take's bar is on the audience screen, from 0 to 1
+ * (null for a take not recorded yet). Linear in dB from the bottom of the scale, like
+ * dbfsToScore. Unlike a score, a bar cannot go past full: when a crowd is louder than the top
+ * of the scale, the loudest take becomes the full bar and the others are drawn against it,
+ * so two takes above the scale still show a difference.
+ */
+export function barLevels(vote: Vote): (number | null)[] {
+  const recorded = vote.takes.flatMap((take) => (take === null ? [] : [take.maxDbfs]))
+  const full = Math.max(vote.scale.topDbfs, ...recorded)
+  const span = full - vote.scale.bottomDbfs
+  return vote.takes.map((take) => {
+    if (take === null) return null
+    if (span <= 0) return 0
+    return Math.min(1, Math.max(0, (take.maxDbfs - vote.scale.bottomDbfs) / span))
+  })
 }
 
 /** First take without a result, or null when every take is recorded. */

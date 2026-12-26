@@ -1,111 +1,119 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import type { VoteDisplayState } from '../../../shared/types/soundcheck'
+import type { VoteDisplayBar, VoteDisplayState } from '../../../shared/types/soundcheck'
+// The typeface is bundled: the show machine may have no network, and the page's security
+// policy only loads fonts shipped with the app anyway. Cinzel is under the Open Font License.
+import '@fontsource/cinzel/latin-400.css'
+import '@fontsource/cinzel/latin-700.css'
 import './VoteDisplay.css'
 
-const CONFETTI_COLORS = ['#ffbe0b', '#fb5607', '#3a86ff', '#8338ec', '#ff006e', '#06d6a0']
-const CONFETTI = Array.from({ length: 48 }, (_, index) => ({
-  left: (index * 37) % 100,
-  delay: ((index * 13) % 20) / 10,
-  duration: 2.4 + ((index * 7) % 16) / 10,
-  color: CONFETTI_COLORS[index % CONFETTI_COLORS.length],
-  rotate: (index * 47) % 360,
-  size: 8 + (index % 5) * 2
-}))
+// Everything the public reads is in French, and speaks of a choice, not of a winner.
+// French puts a space before "?" and "!": a non-breaking one, so the mark never starts a line.
+const NBSP = '\u00a0'
 
-function joinChoices(labels: string[]): string {
-  const clean = labels.map((label) => label.trim()).filter((label) => label !== '')
+const named = (labels: string[]): string[] =>
+  labels.map((label) => label.trim()).filter((label) => label !== '')
+
+/** "A", "A et B", "A, B et C". */
+function joinWithEt(labels: string[]): string {
+  const clean = named(labels)
   if (clean.length <= 1) return clean[0] ?? ''
-  return `${clean.slice(0, -1).join(', ')} ou ${clean[clean.length - 1]}`
+  return `${clean.slice(0, -1).join(', ')} et ${clean[clean.length - 1]}`
 }
 
-function screenFor(state: VoteDisplayState): React.JSX.Element {
-  if (state.phase === 'recording') {
-    return (
-      <>
-        <div className="vote-display__blobs" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
-        <h1
-          className="vote-display__title vote-display__title--recording"
-          data-testid="vote-display-title"
-        >
-          Faites du bruit pour {state.label}
-        </h1>
-        <div className="vote-display__bars" aria-hidden="true">
-          {Array.from({ length: 9 }, (_, index) => (
-            <span key={index} style={{ '--i': index } as CSSProperties} />
-          ))}
-        </div>
-      </>
-    )
-  }
-
-  if (state.phase === 'score') {
-    return (
-      <>
-        <p className="vote-display__label" data-testid="vote-display-title">
-          Vote {state.label}:
-        </p>
-        <div className="vote-display__score" data-testid="vote-display-score">
-          {state.score}
-        </div>
-      </>
-    )
-  }
-
-  if (state.phase === 'winner') {
-    return (
-      <>
-        <div className="vote-display__rays" aria-hidden="true" />
-        <div className="vote-display__confetti" aria-hidden="true">
-          {CONFETTI.map((piece, index) => (
-            <span
-              key={index}
-              style={
-                {
-                  left: `${piece.left}%`,
-                  width: `${piece.size}px`,
-                  height: `${piece.size * 2}px`,
-                  backgroundColor: piece.color,
-                  '--delay': `${piece.delay}s`,
-                  '--duration': `${piece.duration}s`,
-                  '--rotate': `${piece.rotate}deg`
-                } as CSSProperties
-              }
-            />
-          ))}
-        </div>
-        <p className="vote-display__label vote-display__label--winner">Winner</p>
-        <h1
-          className="vote-display__title vote-display__title--winner"
-          data-testid="vote-display-title"
-        >
-          Vote {state.label} wins!
-        </h1>
-        <div
-          className="vote-display__score vote-display__score--winner"
-          data-testid="vote-display-score"
-        >
-          {state.score}
-        </div>
-      </>
-    )
-  }
-
-  const choices = joinChoices(state.labels)
+/**
+ * The options, as announced: "A / B / C". Each one is kept in one piece, so a long list
+ * breaks between two options and never in the middle of one.
+ */
+function Choices({ labels }: { labels: string[] }): React.JSX.Element {
   return (
-    <>
-      <div className="vote-display__halo" aria-hidden="true" />
-      <h1
-        className="vote-display__title vote-display__title--ready"
-        data-testid="vote-display-title"
-      >
-        {choices ? `Préparez-vous à voter pour ${choices}` : 'Préparez-vous à voter'}
-      </h1>
-    </>
+    <p className="vote-display__choices" data-testid="vote-display-choices">
+      {labels.map((label, index) => (
+        <span key={index} className="vote-display__choice">
+          {label}
+          {/* The slash stays with the option before it: a line may end with one, never
+              start with one. */}
+          {index < labels.length - 1 && (
+            <span className="vote-display__choice-separator" aria-hidden="true">
+              /
+            </span>
+          )}
+        </span>
+      ))}
+    </p>
   )
+}
+
+/** One bar per option. `lit` are the options the screen is talking about (numbered from 1). */
+function Bars({ bars, lit }: { bars: VoteDisplayBar[]; lit: number[] }): React.JSX.Element {
+  return (
+    <ol className="vote-display__bars">
+      {bars.map((bar, index) => (
+        <li
+          key={index}
+          className="vote-display__bar"
+          data-testid={`vote-display-bar-${index + 1}`}
+          data-lit={lit.includes(index + 1)}
+          data-heard={bar.level !== null}
+        >
+          <span className="vote-display__bar-track" aria-hidden="true">
+            <span
+              className="vote-display__bar-fill"
+              style={{ '--level': bar.level ?? 0 } as CSSProperties}
+            />
+          </span>
+          <span className="vote-display__bar-label">{bar.label}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Changes when what is shown changes: the phase, and the option it is about. */
+function screenKey(state: VoteDisplayState): string {
+  return 'takeNumber' in state ? `${state.phase}-${state.takeNumber}` : state.phase
+}
+
+interface Screen {
+  kicker?: string
+  title: string
+  subtitle?: string
+  choices?: string[]
+  bars?: { bars: VoteDisplayBar[]; lit: number[] }
+}
+
+const labelOf = (bars: VoteDisplayBar[], takeNumber: number): string =>
+  bars[takeNumber - 1]?.label ?? String(takeNumber)
+
+function screenFor(state: VoteDisplayState): Screen {
+  switch (state.phase) {
+    case 'ready':
+      return { title: 'Faites votre choix', choices: named(state.labels) }
+    case 'recording':
+      return {
+        title: `Qui choisit ${state.label}${NBSP}?`,
+        subtitle: `Faites-vous entendre${NBSP}!`
+      }
+    case 'heard':
+      return {
+        kicker: 'C’est entendu',
+        title: labelOf(state.bars, state.takeNumber),
+        bars: { bars: state.bars, lit: [state.takeNumber] }
+      }
+    case 'choice':
+      return {
+        kicker: 'Votre choix',
+        title: labelOf(state.bars, state.takeNumber),
+        bars: { bars: state.bars, lit: [state.takeNumber] }
+      }
+    case 'shared':
+      return {
+        title: 'Le choix est partagé',
+        subtitle: `entre ${joinWithEt(
+          state.takeNumbers.map((takeNumber) => labelOf(state.bars, takeNumber))
+        )}`,
+        bars: { bars: state.bars, lit: state.takeNumbers }
+      }
+  }
 }
 
 // Audience-facing screen opened on the second display by "Start screen". It is passive: the
@@ -147,6 +155,7 @@ export default function VoteDisplay(): React.JSX.Element {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
+  const screen = screenFor(state)
   return (
     <main
       className={`vote-display vote-display--${state.phase}`}
@@ -160,7 +169,25 @@ export default function VoteDisplay(): React.JSX.Element {
           .catch((error: unknown) => console.error('could not toggle the frame:', error))
       }
     >
-      {screenFor(state)}
+      {/* Keyed by what is shown: a new screen is a new element, which fades in. */}
+      <div className="vote-display__screen" key={screenKey(state)}>
+        {screen.kicker && (
+          <p className="vote-display__kicker" data-testid="vote-display-kicker">
+            {screen.kicker}
+          </p>
+        )}
+        <h1 className="vote-display__title" data-testid="vote-display-title">
+          {screen.title}
+        </h1>
+        <div className="vote-display__rule" aria-hidden="true" />
+        {screen.subtitle && (
+          <p className="vote-display__subtitle" data-testid="vote-display-subtitle">
+            {screen.subtitle}
+          </p>
+        )}
+        {screen.choices && screen.choices.length > 0 && <Choices labels={screen.choices} />}
+        {screen.bars && <Bars bars={screen.bars.bars} lit={screen.bars.lit} />}
+      </div>
     </main>
   )
 }

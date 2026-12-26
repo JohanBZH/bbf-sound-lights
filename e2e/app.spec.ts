@@ -36,10 +36,10 @@ const pageErrors = (): string[] => captured.filter((entry) => entry.startsWith('
 // hovers it, for one. Run with BBF_E2E_SHOTS set to a folder and a screenshot of each such
 // state is kept there, to be looked at. Without it nothing is written.
 const shotsDir = process.env.BBF_E2E_SHOTS
-const shot = async (name: string): Promise<void> => {
+const shot = async (name: string, of: Page = page): Promise<void> => {
   if (!shotsDir) return
   await mkdir(shotsDir, { recursive: true })
-  await page.screenshot({ path: join(shotsDir, `${name}.png`) })
+  await of.screenshot({ path: join(shotsDir, `${name}.png`) })
 }
 
 // Drag and drop is driven by its events, not by moving a real pointer: what is under test is
@@ -772,4 +772,93 @@ test('soundcheck: Chromium labels the meter device the same way (mic-to-channel-
     return devices.filter((d) => d.kind === 'audioinput').map((d) => d.label)
   })
   expect(labels).toContain(meterName)
+})
+
+// --- The audience screen: a second window, in French, about a choice -----------------------------
+
+test('the audience screen announces, listens, and names the choice or says it is shared', async () => {
+  await page.getByRole('tab', { name: 'Vote' }).click()
+  // The button that opens the screen only exists once there is a vote.
+  await page.getByRole('button', { name: /new vote/i }).click()
+  const [display] = await Promise.all([
+    app.waitForEvent('window'),
+    page.getByRole('button', { name: /start screen/i }).click()
+  ])
+  await display.waitForLoadState('domcontentloaded')
+  const screen = display.getByTestId('vote-display')
+  const title = display.getByTestId('vote-display-title')
+  const subtitle = display.getByTestId('vote-display-subtitle')
+  const choices = display.getByTestId('vote-display-choices')
+
+  // The operator window drives the screen through the main process. Here each state is sent
+  // by hand, the same way.
+  // A screenshot taken while a screen fades in shows it half there: wait for the fade.
+  const shotOfDisplay = async (name: string): Promise<void> => {
+    if (!shotsDir) return
+    await display.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+          .map((animation) => animation.finished)
+      )
+    )
+    await shot(name, display)
+  }
+  type DisplayState = Parameters<typeof window.api.updateVoteDisplay>[0]
+  const show = (state: DisplayState): Promise<void> =>
+    page.evaluate((next) => window.api.updateVoteDisplay(next), state)
+  const heard = [
+    { label: 'Le dragon', level: 0.55 },
+    { label: 'La forêt', level: 0.8 },
+    { label: 'Le château', level: null }
+  ]
+  const all = [heard[0], heard[1], { label: 'Le château', level: 0.78 }]
+
+  await show({ phase: 'ready', labels: all.map((bar) => bar.label) })
+  await expect(title).toHaveText('Faites votre choix')
+  await expect(choices).toHaveText('Le dragon/La forêt/Le château')
+  // The typeface ships with the app: it must load with no network and under the page's
+  // security policy.
+  expect(
+    await display.evaluate(async () => {
+      await document.fonts.ready
+      return document.fonts.check('700 40px Cinzel')
+    })
+  ).toBe(true)
+  await shotOfDisplay('choix-1-annonce')
+
+  await show({ phase: 'recording', takeNumber: 2, label: 'La forêt' })
+  await expect(title).toHaveText('Qui choisit La forêt\u00a0?')
+  await shotOfDisplay('choix-2-ecoute')
+
+  await show({ phase: 'heard', takeNumber: 2, bars: heard })
+  await expect(title).toHaveText('La forêt')
+  await expect(display.getByTestId('vote-display-bar-2')).toHaveAttribute('data-lit', 'true')
+  await expect(display.getByTestId('vote-display-bar-3')).toHaveAttribute('data-heard', 'false')
+  await shotOfDisplay('choix-3-entendu')
+
+  await show({
+    phase: 'choice',
+    takeNumber: 2,
+    bars: [heard[0], heard[1], { label: 'Le château', level: 0.3 }]
+  })
+  await expect(display.getByTestId('vote-display-kicker')).toHaveText('Votre choix')
+  await expect(title).toHaveText('La forêt')
+  await shotOfDisplay('choix-4-choix')
+
+  await show({ phase: 'shared', takeNumbers: [2, 3], bars: all })
+  await expect(title).toHaveText('Le choix est partagé')
+  await expect(subtitle).toHaveText('entre La forêt et Le château')
+  await expect(screen).toHaveAttribute('data-phase', 'shared')
+  await shotOfDisplay('choix-5-partage')
+
+  // Nothing on it counts or ranks.
+  expect(await screen.textContent()).not.toMatch(/\d|win|score/i)
+
+  await Promise.all([
+    display.waitForEvent('close'),
+    page.evaluate(() => window.api.closeVoteDisplay())
+  ])
+  expect(pageErrors()).toEqual([])
 })
