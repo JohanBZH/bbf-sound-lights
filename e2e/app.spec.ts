@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { INITIAL_DECK_MODE, padIdsForDeckMode } from '../src/shared/types/deckMode'
+import { mediaUrlForPath } from '../src/shared/mediaUrl'
 import { extraPadIdsForDeck } from '../src/shared/types/padId'
 
 // These tests run the built app for real: real main process, real IPC, real files.
@@ -629,6 +630,84 @@ test('a track dragged from a queue onto a pad becomes its sample', async () => {
   await deckA.dispatchEvent('dragover', { dataTransfer: text })
   await expect(deckA).toHaveAttribute('data-drop-target', 'false')
   expect(pageErrors()).toEqual([])
+})
+
+// --- Playing a track: streamed from disk, not loaded ------------------------------------------------
+
+test('a long track is streamed: it starts, seeks by byte range, ends, and its sound reaches the mixer', async () => {
+  // Twenty minutes, 19 MB. Silent, so the test makes no sound; the path the bytes take is the
+  // same as for music.
+  const long = join(userDataDir, 'e2e twenty minutes.wav')
+  await writeFile(long, silentWav(20 * 60))
+  await app.evaluate(
+    async ({ dialog }, filePaths) => {
+      dialog.showOpenDialog = (async () => ({
+        canceled: false,
+        filePaths
+      })) as typeof dialog.showOpenDialog
+    },
+    [long]
+  )
+
+  const deckA = page.getByTestId('queue-drop-zone').first()
+  await deckA.getByRole('button', { name: /add track/i }).click()
+  const row = deckA.getByTestId(/^queue-track-row-\d+$/).filter({ hasText: 'e2e twenty minutes' })
+  await row.dblclick()
+
+  // "1:07 / 20:00", read as the number of seconds played.
+  const label = deckA.getByText(/^\d+:\d\d \/ \d+:\d\d$/)
+  const position = async (): Promise<number> => {
+    const [minutes, seconds] = ((await label.textContent()) ?? '').split(' / ')[0].split(':')
+    return Number(minutes) * 60 + Number(seconds)
+  }
+  const silenced = (): string[] =>
+    captured.filter((line) => /outputs zeroes due to CORS/.test(line))
+
+  // It plays: the element got its file from the app's media scheme.
+  await expect(label).toHaveText(/ \/ 20:00$/)
+  await expect.poll(position).toBeGreaterThan(0)
+
+  // A click in the middle of the seek bar. The bytes for minute 10 are 9 MB into the file:
+  // the element asks for them with a Range request, and goes on playing from there.
+  const seekBar = deckA.getByRole('slider', { name: 'Seek' })
+  const box = (await seekBar.boundingBox())!
+  await seekBar.click({ position: { x: box.width / 2, y: box.height / 2 } })
+  await expect.poll(position).toBeGreaterThan(9 * 60)
+  const landed = await position()
+  expect(landed).toBeLessThan(11 * 60)
+  await expect.poll(position).toBeGreaterThan(landed)
+
+  // From the keyboard too: Page Up is a tenth of the track, two minutes here. Each key press
+  // used to be undone at once by a second seek, back to where the track was.
+  await seekBar.press('PageUp')
+  await seekBar.press('PageUp')
+  await expect.poll(position).toBeGreaterThan(13 * 60)
+  expect(await position()).toBeLessThan(15 * 60)
+
+  // Its sound is let into the mixer. When it is not, the track plays all the same and the
+  // only sign is a line in the console.
+  expect(silenced()).toEqual([])
+
+  // The end of the file is the end of the track: last of the queue, the deck stops.
+  await seekBar.press('End')
+  await expect(deckA.getByRole('button', { name: /^play$/i })).toBeVisible()
+  expect(pageErrors()).toEqual([])
+
+  // The check on the console is only worth something if that line does appear when the sound
+  // is blocked. Same file, same kind of graph, minus the CORS request the decks make:
+  await page.evaluate(async (url) => {
+    const context = new AudioContext()
+    const audio = new Audio()
+    context.createMediaElementSource(audio).connect(context.destination)
+    audio.src = url
+    await audio.play()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    audio.pause()
+    audio.removeAttribute('src')
+    audio.load()
+    await context.close()
+  }, mediaUrlForPath(long))
+  await expect.poll(() => silenced().length).toBeGreaterThan(0)
 })
 
 test('a file that does not exist is flagged in the list and reported when played', async () => {

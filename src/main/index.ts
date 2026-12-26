@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, session, dialog, screen } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, session, dialog, screen, protocol } from 'electron'
 import { join } from 'path'
 import { promises as fs } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -20,8 +20,19 @@ import type { SoundcheckSettings, Vote, VoteDisplayState } from '../shared/types
 import { listVotes, writeVote } from './voteStore'
 import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
 import { MeterService, type NativeMeter } from './meterService'
+import { AUDIO_EXTENSIONS } from '../shared/audioFormats'
+import { MEDIA_SCHEME } from '../shared/mediaUrl'
+import { handleMediaRequest } from './mediaProtocol'
 
-const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
+// The scheme decks play their tracks from (see mediaProtocol.ts) needs two privileges, and a
+// scheme's privileges are fixed when the app starts: this has to run before the ready event.
+// Only what is needed is granted; each was checked by removing it (Electron 39):
+// - corsEnabled: a deck's <audio> element fetches its file with CORS, which is the condition
+//   for its sound to enter the Web Audio mixer. Without the privilege such a fetch is refused.
+// - supportFetchAPI: the page asks the protocol why a file failed, with fetch().
+protocol.registerSchemesAsPrivileged([
+  { scheme: MEDIA_SCHEME, privileges: { corsEnabled: true, supportFetchAPI: true } }
+])
 
 // Everything the app saves (presets, playlists, votes, settings) lives under userData. This
 // lets a run use another folder: the end-to-end tests point it at a temporary directory so
@@ -92,6 +103,10 @@ async function updateSoundcheckSettings(raw: unknown): Promise<SoundcheckSetting
 // AD-1: main process is the only thing that touches the filesystem. Errors (missing/
 // inaccessible path) are allowed to reject the IPC call cleanly: the renderer reports them to
 // the user. No sandboxing beyond that, per this app's single-user desktop threat model.
+//
+// This reads a whole file into memory and copies it to the page: right for a pad's sample,
+// which is short and decoded whole anyway. A deck's track is not read this way: it is
+// streamed, see mediaProtocol.ts.
 async function readFileBytes(filePath: string): Promise<ArrayBuffer> {
   const nodeBuffer = await fs.readFile(filePath)
   // Buffer may be a view into a larger pooled ArrayBuffer -- slice to get exactly this
@@ -273,6 +288,7 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   registerPermissionHandlers()
+  protocol.handle(MEDIA_SCHEME, handleMediaRequest)
 
   // Set app user model id for windows (same id as electron-builder.yml's appId)
   electronApp.setAppUserModelId('com.johanbzh.bbfsoundlights')
