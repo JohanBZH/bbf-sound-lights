@@ -2,6 +2,12 @@ import { useAppStore } from '../store/appStore'
 import type { SoundcheckState } from '../store/soundcheckSlice'
 import type { Vote, VoteDisplayBar, VoteDisplayState } from '../../../shared/types/soundcheck'
 import {
+  openAudienceScreen,
+  resetAudienceScreen,
+  sameScreen,
+  showOnAudienceScreen
+} from './audienceScreen'
+import {
   barLevels,
   isComplete,
   leadingTakes,
@@ -21,18 +27,14 @@ function sameLabels(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((label, index) => label === b[index])
 }
 
-// A display state is a small tree of strings and numbers, always built with its keys in the
-// same order: comparing the JSON text compares the content.
-function sameState(a: VoteDisplayState, b: VoteDisplayState): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
-}
-
+// The audience window is shared with the target (see audienceScreen). Only a change of the
+// vote's own screen is sent, and it takes the audience screen for the vote. The comparison
+// with the vote's last screen matters: this runs on every change of the store, the target's
+// included, and must not put the vote back on screen because a gauge moved.
 function push(state: VoteDisplayState): void {
-  if (sameState(currentState, state)) return
+  if (sameScreen(currentState, state)) return
   currentState = state
-  void window.api.updateVoteDisplay(state).catch(() => {
-    // The display window may have been closed; the next state change will try again.
-  })
+  showOnAudienceScreen('vote', state)
 }
 
 function clearRevealTimer(): void {
@@ -153,10 +155,10 @@ export function resetVoteDisplayController(): void {
   unsubscribe = null
   clearRevealTimer()
   currentState = { phase: 'ready', labels: [] }
+  resetAudienceScreen()
 }
 
 /** Ensure the audience window exists and has the current state before it loads. */
 export async function openVoteDisplay(): Promise<void> {
-  await window.api.updateVoteDisplay(currentState)
-  await window.api.openVoteDisplay()
+  await openAudienceScreen('vote', currentState)
 }

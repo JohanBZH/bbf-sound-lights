@@ -80,7 +80,10 @@
 }
 
 /* The options, on the announcement: what the public has to read, so nearly as large as the
-   title. A list too long for one line breaks between two options. */
+   title. A list too long for one line breaks between two options first: each option is one
+   flex item, and an item that does not fit moves to the next line whole. Only an option
+   longer than a full line is broken, between its words (min-width: 0 lets the item shrink
+   to the line, which makes its text wrap). */
 .vote-display__choices {
   display: flex;
   flex-wrap: wrap;
@@ -93,7 +96,9 @@
 }
 
 .vote-display__choice {
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .vote-display__choice-separator {

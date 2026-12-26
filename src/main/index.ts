@@ -16,7 +16,9 @@ import {
 } from './playlistStore'
 import { fileWorkSettled, hasPendingFileWork } from './jsonFile'
 import { findMissingFiles, readTrackDurations } from './trackMetadata'
-import type { SoundcheckSettings, Vote, VoteDisplayState } from '../shared/types/soundcheck'
+import type { SoundcheckSettings, Vote } from '../shared/types/soundcheck'
+import type { AudienceDisplayState } from '../shared/types/target'
+import { readTargetSettings, writeTargetSettings } from './targetSettings'
 import { listVotes, writeVote } from './voteStore'
 import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
 import { MeterService, type NativeMeter } from './meterService'
@@ -59,6 +61,10 @@ function soundcheckSettingsPath(): string {
   return join(app.getPath('userData'), 'soundcheck-settings.json')
 }
 
+function targetSettingsPath(): string {
+  return join(app.getPath('userData'), 'target-settings.json')
+}
+
 // NFR8: the native addon is optional at runtime. A missing or broken binary (not built yet,
 // wrong platform) must leave every other feature working, so it is loaded lazily and any
 // failure is reported through the meter status instead of crashing the main process.
@@ -82,6 +88,7 @@ async function startMeterService(): Promise<void> {
     native,
     {
       level: (report) => sendToMainWindow('soundcheck:level', report),
+      fastLevel: (dbfs) => sendToMainWindow('soundcheck:fastLevel', dbfs),
       status: (status) => sendToMainWindow('soundcheck:status', status)
     },
     soundcheckSettings.device,
@@ -154,13 +161,13 @@ let voteDisplayWindow: BrowserWindow | null = null
 
 // The meter keeps reporting from its own thread while the window is being torn down. Sending
 // to a destroyed webContents throws, and an exception in the main process is not something a
-// 2 Hz level readout should be able to cause.
+// level readout should be able to cause.
 function sendToMainWindow(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
     mainWindow.webContents.send(channel, payload)
   }
 }
-let voteDisplayState: VoteDisplayState = { phase: 'ready', labels: [] }
+let voteDisplayState: AudienceDisplayState = { phase: 'ready', labels: [] }
 
 // Put the audience display in a normal framed, movable and resizable window on another screen
 // than the main window's display. Double-clicking its content toggles fullscreen (frameless);
@@ -365,7 +372,11 @@ app.whenReady().then(() => {
       window.setFullScreen(true)
     }
   })
-  ipcMain.handle('voteDisplay:update', (_event, state: VoteDisplayState) => {
+  ipcMain.handle('target:getSettings', () => readTargetSettings(targetSettingsPath()))
+  ipcMain.handle('target:setSettings', (_event, settings: unknown) =>
+    writeTargetSettings(targetSettingsPath(), settings)
+  )
+  ipcMain.handle('voteDisplay:update', (_event, state: AudienceDisplayState) => {
     voteDisplayState = state
     if (voteDisplayWindow && !voteDisplayWindow.isDestroyed()) {
       voteDisplayWindow.webContents.send('voteDisplay:state', state)

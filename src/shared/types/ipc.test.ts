@@ -29,6 +29,16 @@ const api: AppApi = {
   stopTake: () => Promise.resolve({ maxDbfs: null, durationMs: 0, clipped: false, device: null }),
   onSoundcheckLevel: () => () => {},
   onSoundcheckStatus: () => () => {},
+  onSoundcheckFastLevel: () => () => {},
+  getTargetSettings: () =>
+    Promise.resolve({
+      centre: 60,
+      width: 15,
+      practiceSeconds: 15,
+      recordingSeconds: 10,
+      passPercent: 60
+    }),
+  setTargetSettings: (settings) => Promise.resolve(settings),
   openVoteDisplay: () => Promise.resolve(),
   closeVoteDisplay: () => Promise.resolve(),
   toggleVoteDisplayFrameless: () => Promise.resolve(),

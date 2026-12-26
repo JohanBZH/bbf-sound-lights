@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { VoteDisplayBar, VoteDisplayState } from '../../../shared/types/soundcheck'
+import { isTargetDisplayState, type AudienceDisplayState } from '../../../shared/types/target'
+import TargetScreen from './TargetDisplay'
 // The typeface is bundled: the show machine may have no network, and the page's security
 // policy only loads fonts shipped with the app anyway. Cinzel is under the Open Font License.
 import '@fontsource/cinzel/latin-400.css'
@@ -21,8 +23,8 @@ function joinWithEt(labels: string[]): string {
 }
 
 /**
- * The options, as announced: "A / B / C". Each one is kept in one piece, so a long list
- * breaks between two options and never in the middle of one.
+ * The options, as announced: "A / B / C". A long list breaks between two options; an option
+ * is only broken itself when it is longer than a whole line (see the stylesheet).
  */
 function Choices({ labels }: { labels: string[] }): React.JSX.Element {
   return (
@@ -116,10 +118,36 @@ function screenFor(state: VoteDisplayState): Screen {
   }
 }
 
-// Audience-facing screen opened on the second display by "Start screen". It is passive: the
-// operator window drives the phase through voteDisplayController via the main process.
+/** A screen of the vote: the options, the listening, the choice. */
+function VoteScreen({ state }: { state: VoteDisplayState }): React.JSX.Element {
+  const screen = screenFor(state)
+  return (
+    <div className="vote-display__screen">
+      {screen.kicker && (
+        <p className="vote-display__kicker" data-testid="vote-display-kicker">
+          {screen.kicker}
+        </p>
+      )}
+      <h1 className="vote-display__title" data-testid="vote-display-title">
+        {screen.title}
+      </h1>
+      <div className="vote-display__rule" aria-hidden="true" />
+      {screen.subtitle && (
+        <p className="vote-display__subtitle" data-testid="vote-display-subtitle">
+          {screen.subtitle}
+        </p>
+      )}
+      {screen.choices && screen.choices.length > 0 && <Choices labels={screen.choices} />}
+      {screen.bars && <Bars bars={screen.bars.bars} lit={screen.bars.lit} />}
+    </div>
+  )
+}
+
+// Audience-facing window opened on the second display by "Start screen". It is passive: the
+// operator window decides what it shows (a vote's screen or the target's, see audienceScreen)
+// and sends it through the main process.
 export default function VoteDisplay(): React.JSX.Element {
-  const [state, setState] = useState<VoteDisplayState>({ phase: 'ready', labels: [] })
+  const [state, setState] = useState<AudienceDisplayState>({ phase: 'ready', labels: [] })
   const gotPush = useRef(false)
 
   useEffect(() => {
@@ -155,7 +183,6 @@ export default function VoteDisplay(): React.JSX.Element {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const screen = screenFor(state)
   return (
     <main
       className={`vote-display vote-display--${state.phase}`}
@@ -169,25 +196,12 @@ export default function VoteDisplay(): React.JSX.Element {
           .catch((error: unknown) => console.error('could not toggle the frame:', error))
       }
     >
-      {/* Keyed by what is shown: a new screen is a new element, which fades in. */}
-      <div className="vote-display__screen" key={screenKey(state)}>
-        {screen.kicker && (
-          <p className="vote-display__kicker" data-testid="vote-display-kicker">
-            {screen.kicker}
-          </p>
-        )}
-        <h1 className="vote-display__title" data-testid="vote-display-title">
-          {screen.title}
-        </h1>
-        <div className="vote-display__rule" aria-hidden="true" />
-        {screen.subtitle && (
-          <p className="vote-display__subtitle" data-testid="vote-display-subtitle">
-            {screen.subtitle}
-          </p>
-        )}
-        {screen.choices && screen.choices.length > 0 && <Choices labels={screen.choices} />}
-        {screen.bars && <Bars bars={screen.bars.bars} lit={screen.bars.lit} />}
-      </div>
+      {isTargetDisplayState(state) ? (
+        <TargetScreen state={state} />
+      ) : (
+        // Keyed by what is shown: a new screen is a new element, which fades in.
+        <VoteScreen key={screenKey(state)} state={state} />
+      )}
     </main>
   )
 }

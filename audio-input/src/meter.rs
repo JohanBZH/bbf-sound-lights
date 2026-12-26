@@ -6,6 +6,10 @@
 //!   squared samples, i.e. its energy per sample;
 //! - the **window** is the last 2 s, i.e. the last `WINDOW_BLOCKS` blocks; its level is the
 //!   mean of the block energies, converted to dBFS;
+//! - the **fast level** is the same mean over the last 300 ms only (`FAST_BLOCKS`). The 2 s
+//!   window is steady enough to compare two crowds, and for that very reason too slow to
+//!   steer by: a crowd that changes its volume sees the 2 s level finish moving two seconds
+//!   later. 300 ms is close to the "Fast" response of a sound level meter;
 //! - a **take** tracks the maximum window level reached, re-evaluated after every block (20 ms
 //!   resolution), counting only windows made entirely of blocks recorded during the take.
 
@@ -13,6 +17,9 @@
 pub const BLOCKS_PER_SECOND: u32 = 50;
 /// 2 s window of 20 ms blocks.
 pub const WINDOW_BLOCKS: usize = 100;
+/// 300 ms of 20 ms blocks, for the fast level. Must not exceed WINDOW_BLOCKS: both levels are
+/// read from the same ring.
+pub const FAST_BLOCKS: usize = 15;
 /// A sample at or above this magnitude counts as clipping (about -0.01 dBFS).
 pub const CLIP_THRESHOLD: f32 = 0.999;
 /// Digital silence has no finite dB value; anything quieter reads as this floor.
@@ -125,6 +132,20 @@ impl Meter {
     self.window_energy().map(energy_to_dbfs)
   }
 
+  /// Level of the last 300 ms, None during the first 300 ms after start. Read from the same
+  /// ring as the 2 s window: its newest FAST_BLOCKS entries, walking back from the write
+  /// position.
+  pub fn fast_dbfs(&self) -> Option<f64> {
+    if self.ring_filled < FAST_BLOCKS {
+      return None;
+    }
+    let mut sum = 0.0;
+    for back in 1..=FAST_BLOCKS {
+      sum += self.ring[(self.ring_pos + WINDOW_BLOCKS - back) % WINDOW_BLOCKS];
+    }
+    Some(energy_to_dbfs(sum / FAST_BLOCKS as f64))
+  }
+
   pub fn blocks_total(&self) -> u64 {
     self.blocks_total
   }
@@ -211,6 +232,46 @@ mod tests {
     let mut meter = Meter::new(RATE, 2);
     meter.process(&sine(1.0, 1.9, 2));
     assert_eq!(meter.window_dbfs(), None);
+  }
+
+  #[test]
+  fn fast_level_is_ready_after_300_ms_and_reads_the_same_scale() {
+    let mut meter = Meter::new(RATE, 2);
+    meter.process(&sine(1.0, 0.28, 2));
+    assert_eq!(meter.fast_dbfs(), None);
+    meter.process(&sine(1.0, 0.02, 2));
+    let level = meter.fast_dbfs().unwrap();
+    assert!((level - (-3.0103)).abs() < 0.05, "got {level}");
+  }
+
+  #[test]
+  fn fast_level_follows_a_change_the_window_has_not_caught_up_with() {
+    // Loud for 3 s, then 12 dB quieter for 0.3 s: the fast level is already at the new
+    // volume, the 2 s window still reads mostly the old one.
+    let mut meter = Meter::new(RATE, 1);
+    meter.process(&sine(1.0, 3.0, 1));
+    meter.process(&sine(0.25, 0.3, 1));
+    let fast = meter.fast_dbfs().unwrap();
+    assert!((fast - (-15.05)).abs() < 0.05, "got {fast}");
+    let window = meter.window_dbfs().unwrap();
+    assert!(window > -4.0, "got {window}");
+  }
+
+  #[test]
+  fn fast_level_reads_across_the_wrap_of_the_ring() {
+    // 2.1 s in, the write position has wrapped: the newest 300 ms sit partly at the end of
+    // the ring and partly at its start.
+    let mut meter = Meter::new(RATE, 1);
+    meter.process(&sine(1.0, 1.9, 1));
+    meter.process(&sine(0.5, 0.2, 1));
+    meter.process(&sine(0.25, 0.1, 1));
+    // Last 300 ms: 0.2 s at half amplitude, 0.1 s at a quarter.
+    let expected = 10.0 * ((2.0 * 0.125 + 0.03125) / 3.0_f64).log10();
+    let fast = meter.fast_dbfs().unwrap();
+    assert!(
+      (fast - expected).abs() < 0.05,
+      "got {fast}, expected {expected}"
+    );
   }
 
   #[test]

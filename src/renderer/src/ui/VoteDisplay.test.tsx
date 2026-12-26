@@ -4,8 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import '@testing-library/jest-dom/vitest'
 import VoteDisplay from './VoteDisplay'
 import type { VoteDisplayState } from '../../../shared/types/soundcheck'
+import type { AudienceDisplayState, TargetGauge } from '../../../shared/types/target'
 
-let listener: ((state: VoteDisplayState) => void) | null
+let listener: ((state: AudienceDisplayState) => void) | null
 let getVoteDisplayState: ReturnType<typeof vi.fn>
 let closeVoteDisplay: ReturnType<typeof vi.fn>
 let toggleVoteDisplayFrameless: ReturnType<typeof vi.fn>
@@ -17,7 +18,7 @@ function stubApi(getState: ReturnType<typeof vi.fn>): void {
       getVoteDisplayState: getState,
       closeVoteDisplay,
       toggleVoteDisplayFrameless,
-      onVoteDisplayState: vi.fn((next: (state: VoteDisplayState) => void) => {
+      onVoteDisplayState: vi.fn((next: (state: AudienceDisplayState) => void) => {
         listener = next
         return () => {}
       })
@@ -43,7 +44,7 @@ const BARS = [
 ]
 
 /** Renders the display and returns a way to push states to it, like the main process does. */
-function renderDisplay(): (state: VoteDisplayState) => void {
+function renderDisplay(): (state: AudienceDisplayState) => void {
   stubApi(vi.fn(() => new Promise<VoteDisplayState>(() => {})))
   render(<VoteDisplay />)
   return (state) => act(() => listener!(state))
@@ -175,5 +176,103 @@ describe('VoteDisplay', () => {
     render(<VoteDisplay />)
     fireEvent.doubleClick(screen.getByTestId('vote-display'))
     expect(toggleVoteDisplayFrameless).toHaveBeenCalled()
+  })
+})
+
+describe('VoteDisplay showing the target', () => {
+  const GAUGE: TargetGauge = { level: 0.5, low: 0.4, high: 0.6, inside: true }
+  const gauge = (): HTMLElement => screen.getByTestId('target-display-gauge')
+  const kicker = (): HTMLElement => screen.getByTestId('vote-display-kicker')
+  const rule = (): HTMLElement => screen.getByTestId('target-display-rule')
+
+  it('waits with the band and no needle', () => {
+    const push = renderDisplay()
+    push({ phase: 'target-ready', gauge: { ...GAUGE, level: null, inside: false } })
+    expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'target-ready')
+    expect(kicker()).toHaveTextContent('La cible')
+    expect(gauge()).toHaveAttribute('data-live', 'false')
+    expect(gauge()).toHaveAttribute('data-inside', 'false')
+    expect(gauge().style.getPropertyValue('--low')).toBe('0.4')
+    expect(gauge().style.getPropertyValue('--high')).toBe('0.6')
+  })
+
+  it('shows the volume on the gauge during the practice, and whether it is in the target', () => {
+    const push = renderDisplay()
+    push({ phase: 'target-practice', gauge: GAUGE, durationMs: 15000 })
+    expect(kicker()).toHaveTextContent('Entraînement')
+    expect(title()).toHaveTextContent('Trouvez le bon volume')
+    expect(gauge()).toHaveAttribute('data-live', 'true')
+    expect(gauge()).toHaveAttribute('data-inside', 'true')
+    expect(gauge().style.getPropertyValue('--level')).toBe('0.5')
+
+    push({
+      phase: 'target-practice',
+      gauge: { ...GAUGE, level: 0.2, inside: false },
+      durationMs: 15000
+    })
+    expect(gauge().style.getPropertyValue('--level')).toBe('0.2')
+    expect(gauge()).toHaveAttribute('data-inside', 'false')
+  })
+
+  it('counts down, then asks to hold the target', () => {
+    const push = renderDisplay()
+    push({ phase: 'target-countdown', gauge: GAUGE, secondsLeft: 3 })
+    expect(kicker()).toHaveTextContent('Préparez-vous')
+    expect(title()).toHaveTextContent('3')
+    push({ phase: 'target-countdown', gauge: GAUGE, secondsLeft: 1 })
+    expect(title()).toHaveTextContent('1')
+    push({ phase: 'target-recording', gauge: GAUGE, durationMs: 10000 })
+    expect(kicker()).toHaveTextContent('C’est parti')
+    expect(title()).toHaveTextContent('Restez dans la cible')
+  })
+
+  it('keeps the same gauge through the whole attempt, so its needle never jumps back', () => {
+    const push = renderDisplay()
+    push({ phase: 'target-practice', gauge: GAUGE, durationMs: 15000 })
+    const first = gauge()
+    push({ phase: 'target-countdown', gauge: GAUGE, secondsLeft: 3 })
+    push({ phase: 'target-countdown', gauge: GAUGE, secondsLeft: 2 })
+    push({ phase: 'target-recording', gauge: GAUGE, durationMs: 10000 })
+    expect(gauge()).toBe(first)
+  })
+
+  it('gives the timed phases a rule that empties over their length, and no other', () => {
+    const push = renderDisplay()
+    push({ phase: 'target-practice', gauge: GAUGE, durationMs: 15000 })
+    expect(rule()).toHaveAttribute('data-draining', 'true')
+    expect(rule().style.getPropertyValue('--duration')).toBe('15000ms')
+    const practiceRule = rule()
+
+    push({ phase: 'target-countdown', gauge: GAUGE, secondsLeft: 3 })
+    expect(rule()).toHaveAttribute('data-draining', 'false')
+
+    push({ phase: 'target-recording', gauge: GAUGE, durationMs: 10000 })
+    expect(rule()).toHaveAttribute('data-draining', 'true')
+    expect(rule().style.getPropertyValue('--duration')).toBe('10000ms')
+    // A new element, so that the emptying starts again from full.
+    expect(rule()).not.toBe(practiceRule)
+  })
+
+  it('announces a pass or a miss, with the share of time, and no gauge', () => {
+    const push = renderDisplay()
+    push({ phase: 'target-result', passed: true, percent: 72 })
+    expect(title()).toHaveTextContent('Réussi')
+    expect(subtitle().textContent).toBe('72\u00a0% du temps dans la cible')
+    expect(screen.queryByTestId('target-display-gauge')).toBeNull()
+
+    push({ phase: 'target-result', passed: false, percent: 41 })
+    expect(title()).toHaveTextContent('Manqué')
+    expect(subtitle().textContent).toBe('41\u00a0% du temps dans la cible')
+  })
+
+  it('goes from the target to a vote and back', () => {
+    const push = renderDisplay()
+    push({ phase: 'target-practice', gauge: GAUGE, durationMs: 15000 })
+    push({ phase: 'ready', labels: ['Pizza', 'Sushi'] })
+    expect(title()).toHaveTextContent('Faites votre choix')
+    expect(screen.queryByTestId('target-display-gauge')).toBeNull()
+    push({ phase: 'target-ready', gauge: { ...GAUGE, level: null, inside: false } })
+    expect(gauge()).toBeInTheDocument()
+    expect(screen.queryByTestId('vote-display-choices')).toBeNull()
   })
 })

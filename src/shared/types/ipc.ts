@@ -1,13 +1,7 @@
 import type { Preset } from './preset'
 import type { Playlist } from './playlist'
-import type {
-  LevelReport,
-  MeterStatus,
-  SoundcheckSettings,
-  TakeResult,
-  Vote,
-  VoteDisplayState
-} from './soundcheck'
+import type { LevelReport, MeterStatus, SoundcheckSettings, TakeResult, Vote } from './soundcheck'
+import type { AudienceDisplayState, TargetSettings } from './target'
 
 export interface AppApi {
   getVersion(): Promise<string>
@@ -45,12 +39,20 @@ export interface AppApi {
   stopTake(): Promise<TakeResult>
   // Push channels from main (2 Hz levels, status changes). Each returns its unsubscribe.
   onSoundcheckLevel(listener: (report: LevelReport) => void): () => void
+  // The level of the last 300 ms in dBFS, ten times per second while the meter runs; null
+  // until the meter has 300 ms of sound.
+  onSoundcheckFastLevel(listener: (dbfs: number | null) => void): () => void
   onSoundcheckStatus(listener: (status: MeterStatus) => void): () => void
-  // Audience display window: opened by the operator on New vote, fed the latest phase.
+  // "Cible". Reading never fails (defaults); writing returns the settings as saved, brought
+  // back inside their limits.
+  getTargetSettings(): Promise<TargetSettings>
+  setTargetSettings(settings: TargetSettings): Promise<TargetSettings>
+  // Audience display window, opened by the operator and fed the latest screen to show: the
+  // vote's or the target's (the "vote" in these names dates from when it only showed votes).
   openVoteDisplay(): Promise<void>
   closeVoteDisplay(): Promise<void>
   toggleVoteDisplayFrameless(): Promise<void>
-  updateVoteDisplay(state: VoteDisplayState): Promise<void>
-  getVoteDisplayState(): Promise<VoteDisplayState>
-  onVoteDisplayState(listener: (state: VoteDisplayState) => void): () => void
+  updateVoteDisplay(state: AudienceDisplayState): Promise<void>
+  getVoteDisplayState(): Promise<AudienceDisplayState>
+  onVoteDisplayState(listener: (state: AudienceDisplayState) => void): () => void
 }

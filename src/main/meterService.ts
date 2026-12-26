@@ -22,7 +22,8 @@ export interface NativeMeter {
   listInputDevices(): { id: string; name: string; kind: string }[]
   startMeter(
     deviceId: string,
-    onReport: (err: Error | null, report: NativeLevelReport) => void
+    onReport: (err: Error | null, report: NativeLevelReport) => void,
+    onFastLevel: (err: Error | null, level: { dbfs?: number }) => void
   ): void
   stopMeter(): void
   startTake(): void
@@ -31,6 +32,8 @@ export interface NativeMeter {
 
 export interface MeterListener {
   level(report: LevelReport): void
+  // The level of the last 300 ms, ten times per second; null while there is none yet.
+  fastLevel(dbfs: number | null): void
   status(status: MeterStatus): void
 }
 
@@ -57,7 +60,8 @@ function toDeviceInfo(raw: { id: string; name: string; kind: string }): InputDev
 
 /**
  * Main-process side of the meter (AD-12): keeps exactly one native meter running on the right
- * device, forwards its 2 Hz reports, recovers from device loss, and runs takes.
+ * device, forwards its 2 Hz reports and its 10 Hz fast level, recovers from device loss, and
+ * runs takes.
  */
 export class MeterService {
   private status: MeterStatus
@@ -172,14 +176,24 @@ export class MeterService {
       fallback,
       error: null
     })
-    native.startMeter(device.id, (err, report) => {
-      if (generation !== this.generation) return
-      if (err) {
-        this.fail(err.message)
-        return
+    native.startMeter(
+      device.id,
+      (err, report) => {
+        if (generation !== this.generation) return
+        if (err) {
+          this.fail(err.message)
+          return
+        }
+        this.onReport(report)
+      },
+      (err, level) => {
+        // Only a meter that is known to work is worth showing: before its first report, and
+        // after a failure, there is no level. Errors are left to the reports, which carry
+        // the reason.
+        if (generation !== this.generation || err || this.status.state !== 'running') return
+        this.listener.fastLevel(level.dbfs ?? null)
       }
-      this.onReport(report)
-    })
+    )
   }
 
   private fail(error: string): void {

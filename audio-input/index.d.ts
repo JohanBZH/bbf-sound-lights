@@ -9,6 +9,11 @@
  */
 export declare const __napiBindingTarget: 'native' | 'wasm32-wasi' | 'wasm32-wasip1'
 
+export interface FastLevel {
+  /** Energy average of the last 300 ms; absent during the first 300 ms. */
+  dbfs?: number
+}
+
 export interface InputDevice {
   /** Stable identity: the PipeWire/PulseAudio source name on Linux. */
   id: string
@@ -38,9 +43,10 @@ export declare function listInputDevices(): Array<InputDevice>
  * Starts measuring `device_id` (an id from `listInputDevices`). Replaces any running meter.
  * Returns immediately: opening the device happens on the capture thread. `on_report` receives
  * one `LevelReport` every 0.5 s until `stopMeter`, or one final report carrying
- * `deviceError` if the device cannot be opened or stops delivering audio.
+ * `deviceError` if the device cannot be opened or stops delivering audio. `on_fast_level`
+ * receives the level of the last 300 ms every 0.1 s, for as long as reports are sent.
  */
-export declare function startMeter(deviceId: string, onReport: ((err: Error | null, arg: LevelReport) => any)): void
+export declare function startMeter(deviceId: string, onReport: ((err: Error | null, arg: LevelReport) => any), onFastLevel: ((err: Error | null, arg: FastLevel) => any)): void
 
 /** Starts a take on the running meter (restarts it if one is already running). */
 export declare function startTake(): void

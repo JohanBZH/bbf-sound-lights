@@ -2,21 +2,24 @@ import { useState } from 'react'
 import { cn } from '../lib/utils'
 import Notes from './Notes'
 import VotePanel from './VotePanel'
+import TargetPanel from './TargetPanel'
 
-type Tab = 'notes' | 'vote'
+type Tab = 'notes' | 'vote' | 'target'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'notes', label: 'Notes' },
-  { id: 'vote', label: 'Vote' }
+  { id: 'vote', label: 'Vote' },
+  { id: 'target', label: 'Cible' }
 ]
 
-// FR27: the Notes block becomes a two-tab panel. Same tab pattern as DeckModeTabs.
+// FR27: the Notes block is a tabbed panel: the notes, and one tab per way of playing with
+// the public. Same tab pattern as DeckModeTabs.
 export default function NotesVotePanel(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('notes')
 
   return (
     <div className="flex h-full w-full flex-col gap-1">
-      <div className="flex gap-1" role="tablist" aria-label="Notes and vote">
+      <div className="flex gap-1" role="tablist" aria-label="Notes, vote and target">
         {TABS.map(({ id, label }) => (
           <button
             key={id}
@@ -35,7 +38,7 @@ export default function NotesVotePanel(): React.JSX.Element {
         ))}
       </div>
       <div className="min-h-0 flex-1" role="tabpanel">
-        {tab === 'notes' ? <Notes /> : <VotePanel />}
+        {tab === 'notes' ? <Notes /> : tab === 'vote' ? <VotePanel /> : <TargetPanel />}
       </div>
     </div>
   )

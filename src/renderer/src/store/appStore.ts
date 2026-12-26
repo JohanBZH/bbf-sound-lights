@@ -10,6 +10,7 @@ import { newId } from '../../../shared/newId'
 import { trackName } from '../lib/trackName'
 import { createSoundcheckSlice, type SoundcheckSlice } from './soundcheckSlice'
 import { createNoticesSlice, type NoticesSlice } from './noticesSlice'
+import { createTargetSlice, type TargetSlice } from './targetSlice'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -161,7 +162,7 @@ const initialPads: Record<PadId, PadState> = Object.fromEntries(
   ALL_PAD_IDS.map((padId) => [padId, { ...DEFAULT_PAD_ENTRY, pressed: false, playing: false }])
 ) as Record<PadId, PadState>
 
-export interface AppState extends SoundcheckSlice, NoticesSlice {
+export interface AppState extends SoundcheckSlice, NoticesSlice, TargetSlice {
   midiConnection: MidiConnectionState
   setMidiConnection: (status: MidiConnectionStatus, deviceName: string | null) => void
 
@@ -276,6 +277,7 @@ function toQueueTracks(entries: PlaylistTrackEntry[]): PlaylistQueueTrack[] {
 export const useAppStore = create<AppState>()((set) => ({
   ...createSoundcheckSlice(set),
   ...createNoticesSlice(set),
+  ...createTargetSlice(set),
 
   midiConnection: { status: 'disconnected', deviceName: null },
   setMidiConnection: (status, deviceName) => set({ midiConnection: { status, deviceName } }),

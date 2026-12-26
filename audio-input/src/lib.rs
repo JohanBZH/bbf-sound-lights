@@ -1,10 +1,12 @@
 //! Native audio-input adapter (AD-1 amendment, AD-12): captures one input device with cpal and
-//! turns raw samples into levels. Only results cross into JavaScript, twice per second.
+//! turns raw samples into levels. Only results cross into JavaScript: a full report twice per
+//! second, and the fast level alone ten times per second.
 //!
 //! Threads involved:
 //! - the **JS thread** calls `startMeter`/`stopMeter`/`startTake`/`stopTake`;
 //! - the **capture thread** (spawned by `startMeter`) owns the cpal stream, then loops: every
-//!   0.5 s it reads the shared atomics and sends one report to JS;
+//!   0.1 s it reads the shared atomics and sends the fast level to JS, and every fifth time
+//!   (0.5 s) one full report;
 //! - the **audio thread** (owned by cpal) runs the data callback. It owns the `Meter`, only does
 //!   arithmetic, never locks and never allocates, and publishes through atomics.
 
@@ -20,7 +22,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const REPORT_INTERVAL: Duration = Duration::from_millis(500);
+/// How often the fast level is sent. A gauge someone steers by needs about ten updates per
+/// second to look continuous; more would only add work on the JS side.
+const FAST_INTERVAL: Duration = Duration::from_millis(100);
+/// One full report every this many fast levels: 5 x 0.1 s = 0.5 s, as before the fast level
+/// existed.
+const FAST_LEVELS_PER_REPORT: u32 = 5;
 /// No audio callback for this long means the device is gone (unplugged, server restarted...),
 /// even if the backend never reported an error.
 const SILENT_DEVICE_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -50,6 +57,12 @@ pub struct LevelReport {
   pub clipped_recently: bool,
   /// Set when the device stopped delivering audio; the meter is dead after this report.
   pub device_error: Option<String>,
+}
+
+#[napi(object)]
+pub struct FastLevel {
+  /// Energy average of the last 300 ms; absent during the first 300 ms.
+  pub dbfs: Option<f64>,
 }
 
 #[napi(object)]
@@ -83,6 +96,7 @@ struct Shared {
   take_req_active: AtomicBool,
 
   window_dbfs: AtomicU64,
+  fast_dbfs: AtomicU64,
   blocks_total: AtomicU64,
   recent_clip: AtomicBool,
   take_gen: AtomicU64,
@@ -100,6 +114,7 @@ impl Shared {
       take_req_gen: AtomicU64::new(0),
       take_req_active: AtomicBool::new(false),
       window_dbfs: AtomicU64::new(f64::NAN.to_bits()),
+      fast_dbfs: AtomicU64::new(f64::NAN.to_bits()),
       blocks_total: AtomicU64::new(0),
       recent_clip: AtomicBool::new(false),
       take_gen: AtomicU64::new(0),
@@ -126,6 +141,7 @@ fn on_audio(meter: &mut Meter, seen_gen: &mut u64, shared: &Shared, data: &[f32]
   meter.process(data);
 
   store_f64(&shared.window_dbfs, meter.window_dbfs());
+  store_f64(&shared.fast_dbfs, meter.fast_dbfs());
   shared
     .blocks_total
     .store(meter.blocks_total(), Ordering::Relaxed);
@@ -291,9 +307,14 @@ fn stop_requested(control: &mpsc::Receiver<Control>) -> bool {
 /// Starts measuring `device_id` (an id from `listInputDevices`). Replaces any running meter.
 /// Returns immediately: opening the device happens on the capture thread. `on_report` receives
 /// one `LevelReport` every 0.5 s until `stopMeter`, or one final report carrying
-/// `deviceError` if the device cannot be opened or stops delivering audio.
+/// `deviceError` if the device cannot be opened or stops delivering audio. `on_fast_level`
+/// receives the level of the last 300 ms every 0.1 s, for as long as reports are sent.
 #[napi]
-pub fn start_meter(device_id: String, on_report: ThreadsafeFunction<LevelReport>) {
+pub fn start_meter(
+  device_id: String,
+  on_report: ThreadsafeFunction<LevelReport>,
+  on_fast_level: ThreadsafeFunction<FastLevel>,
+) {
   stop_running();
 
   let shared = Arc::new(Shared::new());
@@ -325,10 +346,22 @@ pub fn start_meter(device_id: String, on_report: ThreadsafeFunction<LevelReport>
 
     let mut last_blocks = 0u64;
     let mut last_progress = Instant::now();
+    let mut fast_levels_sent = 0u32;
     loop {
-      match control_rx.recv_timeout(REPORT_INTERVAL) {
+      match control_rx.recv_timeout(FAST_INTERVAL) {
         Ok(Control::Stop) | Err(RecvTimeoutError::Disconnected) => break,
         Err(RecvTimeoutError::Timeout) => {}
+      }
+
+      on_fast_level.call(
+        Ok(FastLevel {
+          dbfs: load_f64(&thread_shared.fast_dbfs),
+        }),
+        ThreadsafeFunctionCallMode::NonBlocking,
+      );
+      fast_levels_sent += 1;
+      if fast_levels_sent % FAST_LEVELS_PER_REPORT != 0 {
+        continue;
       }
 
       let blocks = thread_shared.blocks_total.load(Ordering::Relaxed);

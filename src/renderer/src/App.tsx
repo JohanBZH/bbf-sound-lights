@@ -15,6 +15,7 @@ import Notices from './ui/Notices'
 import { initMicInput } from './audio/micInput'
 import { initSoundcheck } from './soundcheck/soundcheckController'
 import { initVoteDisplayController } from './soundcheck/voteDisplayController'
+import { initTarget } from './soundcheck/targetController'
 import { flushPendingNoteSaves } from './playlist/playlistController'
 import { reportError } from './lib/reportError'
 import PlaylistLibrary from './ui/PlaylistLibrary'
@@ -47,6 +48,7 @@ function App(): React.JSX.Element {
     initSoundcheck().catch((error: unknown) =>
       reportError('Could not start the sound meter', error)
     )
+    initTarget().catch((error: unknown) => reportError('Could not start the target', error))
   }, [])
 
   useEffect(() => {

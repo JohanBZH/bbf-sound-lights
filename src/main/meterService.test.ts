@@ -14,13 +14,21 @@ const INTERNAL = { id: 'alsa_input.pci-0000', name: 'Audio interne', kind: 'inte
 class FakeNative implements NativeMeter {
   devices = [INTERNAL, USB]
   onReport: ((err: Error | null, report: NativeLevelReport) => void) | null = null
+  onFastLevel: ((err: Error | null, level: { dbfs?: number }) => void) | null = null
   startedOn: string[] = []
   takeResult = { maxDbfs: -20 as number | undefined, durationMs: 4000, clipped: false }
   listInputDevices = vi.fn(() => this.devices)
-  startMeter = vi.fn((id: string, cb: (err: Error | null, r: NativeLevelReport) => void) => {
-    this.startedOn.push(id)
-    this.onReport = cb
-  })
+  startMeter = vi.fn(
+    (
+      id: string,
+      cb: (err: Error | null, r: NativeLevelReport) => void,
+      fast: (err: Error | null, level: { dbfs?: number }) => void
+    ) => {
+      this.startedOn.push(id)
+      this.onReport = cb
+      this.onFastLevel = fast
+    }
+  )
   stopMeter = vi.fn()
   startTake = vi.fn()
   stopTake = vi.fn(() => this.takeResult)
@@ -39,12 +47,17 @@ class FakeNative implements NativeMeter {
 
 let native: FakeNative
 let levels: LevelReport[]
+let fastLevels: (number | null)[]
 let statuses: MeterStatus[]
 
 function makeService(preferred: 'usb' | 'internal' = 'usb'): MeterService {
   return new MeterService(
     native,
-    { level: (r) => levels.push(r), status: (s) => statuses.push(s) },
+    {
+      level: (r) => levels.push(r),
+      fastLevel: (dbfs) => fastLevels.push(dbfs),
+      status: (s) => statuses.push(s)
+    },
     preferred
   )
 }
@@ -53,6 +66,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   native = new FakeNative()
   levels = []
+  fastLevels = []
   statuses = []
 })
 
@@ -176,6 +190,41 @@ describe('MeterService', () => {
     expect(levels).toEqual([])
   })
 
+  it('forwards the fast level once the meter runs, null while there is none', () => {
+    const service = makeService()
+    service.start()
+    // Before the first report the meter is not known to work: nothing is shown.
+    native.onFastLevel?.(null, { dbfs: -30 })
+    expect(fastLevels).toEqual([])
+
+    native.report()
+    native.onFastLevel?.(null, { dbfs: -30 })
+    native.onFastLevel?.(null, {})
+    expect(fastLevels).toEqual([-30, null])
+  })
+
+  it('ignores a fast level from a meter it has replaced, or sent with an error', () => {
+    const service = makeService()
+    service.start()
+    native.report()
+    const replaced = native.onFastLevel
+    service.setPreferred('internal')
+    native.report()
+    replaced?.(null, { dbfs: -12 })
+    native.onFastLevel?.(new Error('boom'), { dbfs: -12 })
+    expect(fastLevels).toEqual([])
+  })
+
+  it('sends no fast level after the device failed', () => {
+    const service = makeService()
+    service.start()
+    native.devices = []
+    native.report({ deviceError: 'gone' })
+    expect(service.getStatus().state).toBe('unavailable')
+    native.onFastLevel?.(null, { dbfs: -30 })
+    expect(fastLevels).toEqual([])
+  })
+
   it('runs a take and returns its result with the device used', () => {
     const service = makeService()
     service.start()
@@ -204,7 +253,7 @@ describe('MeterService', () => {
   it('works without the native addon, reporting why', () => {
     const service = new MeterService(
       null,
-      { level: () => {}, status: () => {} },
+      { level: () => {}, fastLevel: () => {}, status: () => {} },
       'usb',
       'Cannot find module'
     )

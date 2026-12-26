@@ -828,6 +828,26 @@ test('the audience screen announces, listens, and names the choice or says it is
   ).toBe(true)
   await shotOfDisplay('choix-1-annonce')
 
+  // A choice too long for one line wraps between its words; nothing is pushed off the
+  // screen. The short choice next to it shows what one line measures.
+  await show({
+    phase: 'ready',
+    labels: ['Le dragon', 'La traversée de la forêt interdite par le vieux chemin des charbonniers']
+  })
+  const boxes = await display.evaluate(() =>
+    [...document.querySelectorAll('.vote-display__choice')].map((choice) => {
+      const box = choice.getBoundingClientRect()
+      return { left: box.left, right: box.right, height: box.height, width: window.innerWidth }
+    })
+  )
+  expect(boxes).toHaveLength(2)
+  for (const box of boxes) {
+    expect(box.left).toBeGreaterThanOrEqual(0)
+    expect(box.right).toBeLessThanOrEqual(box.width)
+  }
+  expect(boxes[1].height).toBeGreaterThan(boxes[0].height * 1.8)
+  await shotOfDisplay('choix-1b-choix-long')
+
   await show({ phase: 'recording', takeNumber: 2, label: 'La forêt' })
   await expect(title).toHaveText('Qui choisit La forêt\u00a0?')
   await shotOfDisplay('choix-2-ecoute')
@@ -855,6 +875,165 @@ test('the audience screen announces, listens, and names the choice or says it is
 
   // Nothing on it counts or ranks.
   expect(await screen.textContent()).not.toMatch(/\d|win|score/i)
+
+  await Promise.all([
+    display.waitForEvent('close'),
+    page.evaluate(() => window.api.closeVoteDisplay())
+  ])
+  expect(pageErrors()).toEqual([])
+})
+
+// --- "Cible": the public holds its volume inside a band ------------------------------------------
+
+async function setTargetField(name: string, value: string): Promise<void> {
+  const field = page.getByTestId(`target-${name}`)
+  await field.fill(value)
+  await field.press('Enter')
+}
+
+test('Cible: an attempt runs on the real meter and ends on a verdict', async () => {
+  await page.getByRole('tab', { name: 'Cible' }).click()
+  // No practice and a short recording, to keep the test short: 3 s of countdown, 2 s measured.
+  await setTargetField('practiceSeconds', '0')
+  await setTargetField('recordingSeconds', '2')
+  await setTargetField('centre', '40')
+  await setTargetField('width', '30')
+  await expect(page.getByTestId('target-band')).toHaveText('Target 25 to 55')
+  // Saved as they are set, in the app's own folder.
+  await expect
+    .poll(() => page.evaluate(() => window.api.getTargetSettings()))
+    .toMatchObject({ centre: 40, width: 30, practiceSeconds: 0, recordingSeconds: 2 })
+
+  // Needs a real audio input, like the soundcheck tests above. The fast level arrives ten
+  // times per second once the meter runs.
+  await expect(page.getByTestId('target-start')).toBeEnabled({ timeout: 10_000 })
+  await expect(page.getByTestId('target-level')).toHaveText(/^\d+$/, { timeout: 5000 })
+
+  await page.getByTestId('target-start').click()
+  await expect(page.getByTestId('target-status')).toHaveText(/Recording starts in \d\./)
+  await expect(page.getByTestId('target-centre')).toBeDisabled()
+  await expect(page.getByTestId('target-status')).toHaveText(/Recording: \d+ % in the target/, {
+    timeout: 5000
+  })
+  const result = page.getByTestId('target-result')
+  await expect(result).toHaveText(/(Passed|Missed) · \d+ % of the recording in the target/, {
+    timeout: 5000
+  })
+  // The verdict follows from the percentage and the rule shown next to it.
+  const [, percent, rule] = /(\d+) % of the recording.*needs (\d+) %/.exec(
+    (await result.textContent()) ?? ''
+  )!
+  await expect(result).toHaveAttribute('data-passed', String(Number(percent) >= Number(rule)))
+
+  await page.getByRole('button', { name: 'Clear the result' }).click()
+  await expect(result).toBeHidden()
+  await expect(page.getByTestId('target-centre')).toBeEnabled()
+  expect(pageErrors()).toEqual([])
+})
+
+test('Cible: the audience screen shows the gauge, the target and the verdict', async () => {
+  await page.getByRole('tab', { name: 'Cible' }).click()
+  const [display] = await Promise.all([
+    app.waitForEvent('window'),
+    page.getByRole('button', { name: /start screen/i }).click()
+  ])
+  await display.waitForLoadState('domcontentloaded')
+  const screen = display.getByTestId('vote-display')
+  const title = display.getByTestId('vote-display-title')
+  const kicker = display.getByTestId('vote-display-kicker')
+  const gauge = display.getByTestId('target-display-gauge')
+
+  // Opened from the Cible tab, the window starts on the target, with the band set above.
+  await expect(screen).toHaveAttribute('data-phase', 'target-ready')
+  await expect(kicker).toHaveText('La cible')
+  await expect(gauge).toHaveAttribute('data-live', 'false')
+
+  type DisplayState = Parameters<typeof window.api.updateVoteDisplay>[0]
+  const show = (state: DisplayState): Promise<void> =>
+    page.evaluate((next) => window.api.updateVoteDisplay(next), state)
+  // Screenshots wait for the fade of a new phase and for the needle to reach its place, but
+  // not for the rule that empties over a whole phase.
+  const shotOfDisplay = async (name: string): Promise<void> => {
+    if (!shotsDir) return
+    await display.waitForTimeout(900)
+    await shot(name, display)
+  }
+  // Where things are drawn, as fractions of the track's width.
+  const drawn = (): Promise<{ low: number; high: number; needle: number }> =>
+    display.evaluate(() => {
+      const box = (selector: string): DOMRect =>
+        document.querySelector(selector)!.getBoundingClientRect()
+      const track = box('.target-gauge__track')
+      const band = box('.target-gauge__band')
+      const needle = box('.target-gauge__needle > span')
+      const along = (x: number): number => (x - track.left) / track.width
+      return {
+        low: along(band.left),
+        high: along(band.right),
+        needle: along(needle.left + needle.width / 2)
+      }
+    })
+
+  await shotOfDisplay('cible-1-attente')
+
+  await show({
+    phase: 'target-practice',
+    gauge: { level: 0.3, low: 0.5, high: 0.7, inside: false },
+    durationMs: 60_000
+  })
+  await expect(kicker).toHaveText('Entraînement')
+  await expect(title).toHaveText('Trouvez le bon volume')
+  await expect(gauge).toHaveAttribute('data-inside', 'false')
+  // The band and the needle are drawn where the numbers say.
+  await expect.poll(async () => (await drawn()).needle).toBeCloseTo(0.3, 2)
+  const outside = await drawn()
+  expect(outside.low).toBeCloseTo(0.5, 2)
+  expect(outside.high).toBeCloseTo(0.7, 2)
+  await shotOfDisplay('cible-2-entrainement')
+
+  await show({
+    phase: 'target-countdown',
+    gauge: { level: 0.58, low: 0.5, high: 0.7, inside: true },
+    secondsLeft: 3
+  })
+  await expect(kicker).toHaveText('Préparez-vous')
+  await expect(title).toHaveText('3')
+  await expect(gauge).toHaveAttribute('data-inside', 'true')
+  await expect.poll(async () => (await drawn()).needle).toBeCloseTo(0.58, 2)
+  await shotOfDisplay('cible-3-decompte')
+
+  await show({
+    phase: 'target-recording',
+    gauge: { level: 0.62, low: 0.5, high: 0.7, inside: true },
+    durationMs: 60_000
+  })
+  await expect(title).toHaveText('Restez dans la cible')
+  await shotOfDisplay('cible-4-mesure')
+
+  await show({ phase: 'target-result', passed: true, percent: 72 })
+  await expect(title).toHaveText('Réussi')
+  await expect(display.getByTestId('vote-display-subtitle')).toHaveText(
+    '72\u00a0% du temps dans la cible'
+  )
+  await expect(gauge).toBeHidden()
+  await shotOfDisplay('cible-5-reussi')
+
+  await show({ phase: 'target-result', passed: false, percent: 41 })
+  await expect(title).toHaveText('Manqué')
+  await shotOfDisplay('cible-6-manque')
+
+  // A real attempt drives this window too: started in the operator window, it shows here.
+  await setTargetField('practiceSeconds', '0')
+  await setTargetField('recordingSeconds', '2')
+  await expect(page.getByTestId('target-start')).toBeEnabled({ timeout: 10_000 })
+  await page.getByTestId('target-start').click()
+  await expect(screen).toHaveAttribute('data-phase', 'target-countdown')
+  await expect(gauge).toHaveAttribute('data-live', 'true')
+  await expect(screen).toHaveAttribute('data-phase', 'target-recording', { timeout: 5000 })
+  await expect(screen).toHaveAttribute('data-phase', 'target-result', { timeout: 5000 })
+  await expect(title).toHaveText(/^(Réussi|Manqué)$/)
+  await page.getByRole('button', { name: 'Clear the result' }).click()
+  await expect(screen).toHaveAttribute('data-phase', 'target-ready')
 
   await Promise.all([
     display.waitForEvent('close'),

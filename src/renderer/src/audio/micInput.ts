@@ -1,4 +1,5 @@
 import { useAppStore, type AppState } from '../store/appStore'
+import { isTargetRunning } from '../store/targetSlice'
 import { getAudioContext } from './audioContext'
 import { getChannelVolumeInput } from './audioEngine'
 import { errorMessage } from '../lib/reportError'
@@ -39,9 +40,13 @@ function cancelRetry(): void {
   failedFor = undefined
 }
 
-/** The voice is heard only if the user switched it on AND no take is measuring the room. */
+/**
+ * The voice is heard only if the user switched it on AND nothing is measuring the room: a
+ * vote's take, or an attempt at the target. The mic that measures is the one that speaks, so
+ * a voice sent to the PA would come back into the measurement.
+ */
 export function isMicAudible(state: AppState): boolean {
-  return state.micEnabled && !state.soundcheck.takeRecording
+  return state.micEnabled && !state.soundcheck.takeRecording && !isTargetRunning(state.target)
 }
 
 function wantedDeviceLabel(state: AppState): string | null {
