@@ -20,21 +20,34 @@ let listPlaylists: ReturnType<typeof vi.fn>
 let readPlaylist: ReturnType<typeof vi.fn>
 let writePlaylist: ReturnType<typeof vi.fn>
 let deletePlaylist: ReturnType<typeof vi.fn>
+let renamePlaylist: ReturnType<typeof vi.fn>
+let findMissingFiles: ReturnType<typeof vi.fn>
 
-const fakePlaylist: Playlist = { tracks: [{ filePath: '/music/a.mp3' }] }
+const fakePlaylist: Playlist = { tracks: [{ id: 't1', filePath: '/music/a.mp3' }] }
 
 beforeEach(() => {
   listPlaylists = vi.fn(() => Promise.resolve<string[]>(['road-trip', 'chill']))
   readPlaylist = vi.fn(() => Promise.resolve(fakePlaylist))
   writePlaylist = vi.fn(() => Promise.resolve())
   deletePlaylist = vi.fn(() => Promise.resolve())
+  renamePlaylist = vi.fn(() => Promise.resolve())
+  findMissingFiles = vi.fn(() => Promise.resolve<string[]>([]))
 
   Object.defineProperty(window, 'api', {
     configurable: true,
-    value: { listPlaylists, readPlaylist, writePlaylist, deletePlaylist }
+    value: {
+      listPlaylists,
+      readPlaylist,
+      writePlaylist,
+      deletePlaylist,
+      renamePlaylist,
+      findMissingFiles
+    }
   })
 
   useAppStore.setState({
+    notices: [],
+    trackErrors: {},
     queue1: {
       tracks: [],
       focusIndex: null,
@@ -92,8 +105,12 @@ describe('PlaylistLibrary', () => {
     await user.click(screen.getByTestId('playlist-row-road-trip'))
     await user.click(screen.getByRole('button', { name: /load into deck a/i }))
 
-    await waitFor(() => expect(readPlaylist).toHaveBeenCalledWith('road-trip'))
-    expect(useAppStore.getState().queue1.tracks).toEqual([{ filePath: '/music/a.mp3' }])
+    await waitFor(() =>
+      expect(useAppStore.getState().queue1.tracks).toEqual([{ id: 't1', filePath: '/music/a.mp3' }])
+    )
+    expect(readPlaylist).toHaveBeenCalledWith('road-trip')
+    // The deck is bound to the playlist it was loaded from: that is what auto-save targets.
+    expect(useAppStore.getState().queue1.loadedPlaylistName).toBe('road-trip')
     expect(useAppStore.getState().queue2.tracks).toEqual([])
   })
 
@@ -105,9 +122,29 @@ describe('PlaylistLibrary', () => {
     await user.click(screen.getByTestId('playlist-row-chill'))
     await user.click(screen.getByRole('button', { name: /load into deck b/i }))
 
-    await waitFor(() => expect(readPlaylist).toHaveBeenCalledWith('chill'))
-    expect(useAppStore.getState().queue2.tracks).toEqual([{ filePath: '/music/a.mp3' }])
+    await waitFor(() =>
+      expect(useAppStore.getState().queue2.tracks).toEqual([{ id: 't1', filePath: '/music/a.mp3' }])
+    )
+    expect(readPlaylist).toHaveBeenCalledWith('chill')
     expect(useAppStore.getState().queue1.tracks).toEqual([])
+  })
+
+  it('a playlist that cannot be read is reported, and the deck keeps what it had', async () => {
+    readPlaylist.mockRejectedValue(
+      new Error('The playlist "road-trip" is damaged and cannot be read.')
+    )
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const user = userEvent.setup()
+    render(<PlaylistLibrary />)
+    await waitFor(() => expect(listPlaylists).toHaveBeenCalled())
+
+    await user.click(screen.getByTestId('playlist-row-road-trip'))
+    await user.click(screen.getByRole('button', { name: /load into deck a/i }))
+
+    await waitFor(() => expect(useAppStore.getState().notices).toHaveLength(1))
+    expect(useAppStore.getState().notices[0].message).toContain('is damaged and cannot be read')
+    expect(useAppStore.getState().queue1.tracks).toEqual([])
+    consoleError.mockRestore()
   })
 })
 
@@ -137,19 +174,72 @@ describe('PlaylistLibrary per-row edit/delete icons', () => {
 
     await user.click(screen.getByTestId('playlist-row-road-trip-edit'))
 
-    expect(screen.getByRole('textbox')).toBeInTheDocument()
+    // Not just "a textbox": the search field of the list is one too.
+    expect(screen.getByDisplayValue('road-trip')).toBeInTheDocument()
   })
 
-  it('committing a rename writes under the new name and deletes the old one', async () => {
+  it('committing a rename moves the playlist in the main process and rebinds the deck holding it', async () => {
+    useAppStore.getState().loadQueueTracks(1, fakePlaylist.tracks, 'road-trip')
     const user = userEvent.setup()
     render(<PlaylistLibrary />)
     await waitFor(() => expect(screen.getByTestId('playlist-row-road-trip')).toBeInTheDocument())
 
     await user.click(screen.getByTestId('playlist-row-road-trip-edit'))
-    await user.type(screen.getByRole('textbox'), 'renamed{Enter}')
+    const input = screen.getByDisplayValue('road-trip')
+    await user.clear(input)
+    await user.type(input, 'renamed{Enter}')
 
-    await waitFor(() => expect(readPlaylist).toHaveBeenCalledWith('road-trip'))
-    expect(writePlaylist).toHaveBeenCalledWith('renamed', fakePlaylist)
-    expect(deletePlaylist).toHaveBeenCalledWith('road-trip')
+    await waitFor(() => expect(renamePlaylist).toHaveBeenCalledWith('road-trip', 'renamed', false))
+    // One rename, not "write a copy, then delete the original".
+    expect(writePlaylist).not.toHaveBeenCalled()
+    expect(deletePlaylist).not.toHaveBeenCalled()
+    await waitFor(() => expect(useAppStore.getState().queue1.loadedPlaylistName).toBe('renamed'))
+  })
+
+  // Regression: renaming onto an existing name silently replaced that playlist.
+  it('renaming onto the name of another playlist asks before replacing it', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistLibrary />)
+    await waitFor(() => expect(screen.getByTestId('playlist-row-road-trip')).toBeInTheDocument())
+
+    await user.click(screen.getByTestId('playlist-row-road-trip-edit'))
+    const input = screen.getByDisplayValue('road-trip')
+    await user.clear(input)
+    await user.type(input, 'chill{Enter}')
+
+    expect(await screen.findByText(/a playlist named "chill" already exists/i)).toBeInTheDocument()
+    expect(renamePlaylist).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /^replace$/i }))
+    await waitFor(() => expect(renamePlaylist).toHaveBeenCalledWith('road-trip', 'chill', true))
+  })
+
+  it('a name that cannot be a file name is refused in the dialog, with the reason', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistLibrary />)
+    await waitFor(() => expect(screen.getByTestId('playlist-row-road-trip')).toBeInTheDocument())
+
+    await user.click(screen.getByTestId('playlist-row-road-trip-edit'))
+    const input = screen.getByDisplayValue('road-trip')
+    await user.clear(input)
+    await user.type(input, 'AC/DC night{Enter}')
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot contain/i)
+    expect(renamePlaylist).not.toHaveBeenCalled()
+  })
+
+  // Regression: a playlist deleted while loaded in a deck stayed bound to it, and the deck's
+  // next automatic save created the file again.
+  it('deleting a playlist unbinds the deck that holds it', async () => {
+    useAppStore.getState().loadQueueTracks(2, fakePlaylist.tracks, 'road-trip')
+    const user = userEvent.setup()
+    render(<PlaylistLibrary />)
+    await waitFor(() => expect(screen.getByTestId('playlist-row-road-trip')).toBeInTheDocument())
+
+    await user.click(screen.getByTestId('playlist-row-road-trip-delete'))
+    await user.click(screen.getByRole('button', { name: /^delete$/i }))
+
+    await waitFor(() => expect(useAppStore.getState().queue2.loadedPlaylistName).toBeNull())
+    expect(useAppStore.getState().queue2.tracks).toHaveLength(1)
   })
 })

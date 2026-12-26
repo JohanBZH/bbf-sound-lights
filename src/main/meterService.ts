@@ -196,11 +196,18 @@ export class MeterService {
 
   private onReport(report: NativeLevelReport): void {
     if (report.deviceError) {
-      // The native meter has already stopped itself. Re-resolve: if USB was unplugged this
-      // lands on Internal with `fallback` set, which is what triggers the UI warning.
-      this.fail(report.deviceError)
-      this.clearRetry()
-      this.restart()
+      // The native meter has already stopped itself.
+      const wasRunning = this.status.state === 'running'
+      this.fail(report.deviceError) // schedules a retry after RETRY_DELAY_MS
+      if (wasRunning) {
+        // A device that was working just went away. Re-resolve at once: if USB was unplugged
+        // this lands on Internal with `fallback` set, which is what triggers the UI warning.
+        this.clearRetry()
+        this.restart()
+      }
+      // Otherwise the device failed before it ever delivered audio (busy, refused by the
+      // sound server). Restarting at once would fail the same way, immediately, without end:
+      // a loop that never yields. The scheduled retry is what paces those attempts.
       return
     }
     if (this.status.state !== 'running') {

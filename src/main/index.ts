@@ -1,22 +1,36 @@
 import { app, shell, BrowserWindow, ipcMain, session, dialog, screen } from 'electron'
-import { join, basename } from 'path'
+import { join } from 'path'
 import { promises as fs } from 'fs'
-import { homedir } from 'os'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import type { DirEntry } from '../shared/types/ipc'
-import type { ImportedFile } from '../shared/types/importedFile'
 import type { Preset } from '../shared/types/preset'
-import { readPreset, writePreset, listPresets, deletePreset } from './presetStore'
+import { readPreset, writePreset, listPresets, deletePreset, renamePreset } from './presetStore'
 import type { Playlist } from '../shared/types/playlist'
-import { readPlaylist, writePlaylist, listPlaylists, deletePlaylist } from './playlistStore'
-import { readTrackDurations } from './trackMetadata'
+import {
+  readPlaylist,
+  writePlaylist,
+  listPlaylists,
+  deletePlaylist,
+  renamePlaylist,
+  setPlaylistTrackNote
+} from './playlistStore'
+import { fileWorkSettled, hasPendingFileWork } from './jsonFile'
+import { findMissingFiles, readTrackDurations } from './trackMetadata'
 import type { SoundcheckSettings, Vote, VoteDisplayState } from '../shared/types/soundcheck'
 import { listVotes, writeVote } from './voteStore'
 import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
 import { MeterService, type NativeMeter } from './meterService'
 
 const AUDIO_EXTENSIONS = ['wav', 'mp3', 'flac', 'ogg']
+
+// Everything the app saves (presets, playlists, votes, settings) lives under userData. This
+// lets a run use another folder: the end-to-end tests point it at a temporary directory so
+// they never read or write the real data (see e2e/app.spec.ts). It has to happen before
+// anything asks for the path, hence at module load and not in whenReady.
+const userDataOverride = process.env.BBF_USER_DATA_DIR
+if (userDataOverride) {
+  app.setPath('userData', userDataOverride)
+}
 
 function presetsDir(): string {
   return join(app.getPath('userData'), 'presets')
@@ -56,8 +70,8 @@ async function startMeterService(): Promise<void> {
   meterService = new MeterService(
     native,
     {
-      level: (report) => mainWindow?.webContents.send('soundcheck:level', report),
-      status: (status) => mainWindow?.webContents.send('soundcheck:status', status)
+      level: (report) => sendToMainWindow('soundcheck:level', report),
+      status: (status) => sendToMainWindow('soundcheck:status', status)
     },
     soundcheckSettings.device,
     error
@@ -76,18 +90,8 @@ async function updateSoundcheckSettings(raw: unknown): Promise<SoundcheckSetting
 }
 
 // AD-1: main process is the only thing that touches the filesystem. Errors (missing/
-// inaccessible path) are allowed to reject the IPC call cleanly -- no special sandboxing
-// beyond that, per this app's single-user desktop threat model (see Story 1.5 Dev Notes).
-async function listDirectory(dirPath?: string): Promise<DirEntry[]> {
-  const targetPath = dirPath ?? homedir()
-  const dirents = await fs.readdir(targetPath, { withFileTypes: true })
-  return dirents.map((dirent) => ({
-    name: dirent.name,
-    path: join(targetPath, dirent.name),
-    isDirectory: dirent.isDirectory()
-  }))
-}
-
+// inaccessible path) are allowed to reject the IPC call cleanly: the renderer reports them to
+// the user. No sandboxing beyond that, per this app's single-user desktop threat model.
 async function readFileBytes(filePath: string): Promise<ArrayBuffer> {
   const nodeBuffer = await fs.readFile(filePath)
   // Buffer may be a view into a larger pooled ArrayBuffer -- slice to get exactly this
@@ -96,56 +100,6 @@ async function readFileBytes(filePath: string): Promise<ArrayBuffer> {
     nodeBuffer.byteOffset,
     nodeBuffer.byteOffset + nodeBuffer.byteLength
   )
-}
-
-// Sample import library: a flat JSON file under userData, main-process-owned (same
-// persistence pattern already locked for presets, AD-6) -- no SQL needed for a list this
-// small; sorting/filtering happens client-side in the renderer.
-function importedFilesPath(): string {
-  return join(app.getPath('userData'), 'imported-files.json')
-}
-
-async function readImportedFiles(): Promise<ImportedFile[]> {
-  try {
-    const raw = await fs.readFile(importedFilesPath(), 'utf-8')
-    return JSON.parse(raw) as ImportedFile[]
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return []
-    }
-    throw error
-  }
-}
-
-async function addImportedFiles(filePaths: string[]): Promise<ImportedFile[]> {
-  const existing = await readImportedFiles()
-  const existingPaths = new Set(existing.map((file) => file.path))
-  const additions: ImportedFile[] = filePaths
-    .filter((filePath) => !existingPaths.has(filePath))
-    .map((filePath) => ({
-      path: filePath,
-      name: basename(filePath),
-      importedAt: new Date().toISOString()
-    }))
-
-  const updated = [...existing, ...additions]
-  await fs.mkdir(app.getPath('userData'), { recursive: true })
-  await fs.writeFile(importedFilesPath(), JSON.stringify(updated, null, 2), 'utf-8')
-  return updated
-}
-
-async function removeImportedFiles(filePaths: string[]): Promise<ImportedFile[]> {
-  const existing = await readImportedFiles()
-  const removalSet = new Set(filePaths)
-  const updated = existing.filter((file) => !removalSet.has(file.path))
-  await fs.mkdir(app.getPath('userData'), { recursive: true })
-  await fs.writeFile(importedFilesPath(), JSON.stringify(updated, null, 2), 'utf-8')
-  return updated
-}
-
-async function clearImportedFiles(): Promise<void> {
-  await fs.mkdir(app.getPath('userData'), { recursive: true })
-  await fs.writeFile(importedFilesPath(), JSON.stringify([], null, 2), 'utf-8')
 }
 
 async function showOpenAudioFileDialog(window: BrowserWindow): Promise<string[]> {
@@ -182,6 +136,15 @@ function registerPermissionHandlers(): void {
 
 let mainWindow: BrowserWindow | null = null
 let voteDisplayWindow: BrowserWindow | null = null
+
+// The meter keeps reporting from its own thread while the window is being torn down. Sending
+// to a destroyed webContents throws, and an exception in the main process is not something a
+// 2 Hz level readout should be able to cause.
+function sendToMainWindow(channel: string, payload: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload)
+  }
+}
 let voteDisplayState: VoteDisplayState = { phase: 'ready', labels: [] }
 
 // Put the audience display in a normal framed, movable and resizable window on another screen
@@ -311,8 +274,8 @@ function createWindow(): void {
 app.whenReady().then(() => {
   registerPermissionHandlers()
 
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  // Set app user model id for windows (same id as electron-builder.yml's appId)
+  electronApp.setAppUserModelId('com.johanbzh.bbfsoundlights')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -321,24 +284,14 @@ app.whenReady().then(() => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
-
   ipcMain.handle('app:getVersion', () => app.getVersion())
-  ipcMain.handle('fs:getHomeDirectory', () => homedir())
-  ipcMain.handle('fs:listDirectory', (_event, dirPath?: string) => listDirectory(dirPath))
   ipcMain.handle('fs:readFileBytes', (_event, filePath: string) => readFileBytes(filePath))
+  ipcMain.handle('fs:findMissingFiles', (_event, filePaths: string[]) =>
+    findMissingFiles(filePaths)
+  )
   ipcMain.handle('audio:getTrackDurations', (_event, filePaths: string[]) =>
     readTrackDurations(filePaths)
   )
-  ipcMain.handle('library:getImportedFiles', () => readImportedFiles())
-  ipcMain.handle('library:addImportedFiles', (_event, filePaths: string[]) =>
-    addImportedFiles(filePaths)
-  )
-  ipcMain.handle('library:removeImportedFiles', (_event, filePaths: string[]) =>
-    removeImportedFiles(filePaths)
-  )
-  ipcMain.handle('library:clearImportedFiles', () => clearImportedFiles())
   ipcMain.handle('dialog:showOpenAudioFileDialog', (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
     return window ? showOpenAudioFileDialog(window) : Promise.resolve([])
@@ -349,12 +302,21 @@ app.whenReady().then(() => {
   ipcMain.handle('preset:read', (_event, name: string) => readPreset(presetsDir(), name))
   ipcMain.handle('preset:list', () => listPresets(presetsDir()))
   ipcMain.handle('preset:delete', (_event, name: string) => deletePreset(presetsDir(), name))
+  ipcMain.handle('preset:rename', (_event, from: string, to: string, overwrite?: boolean) =>
+    renamePreset(presetsDir(), from, to, overwrite)
+  )
   ipcMain.handle('playlist:write', (_event, name: string, playlist: Playlist) =>
     writePlaylist(playlistsDir(), name, playlist)
   )
   ipcMain.handle('playlist:read', (_event, name: string) => readPlaylist(playlistsDir(), name))
   ipcMain.handle('playlist:list', () => listPlaylists(playlistsDir()))
   ipcMain.handle('playlist:delete', (_event, name: string) => deletePlaylist(playlistsDir(), name))
+  ipcMain.handle('playlist:rename', (_event, from: string, to: string, overwrite?: boolean) =>
+    renamePlaylist(playlistsDir(), from, to, overwrite)
+  )
+  ipcMain.handle('playlist:setTrackNote', (_event, name: string, trackId: string, note: string) =>
+    setPlaylistTrackNote(playlistsDir(), name, trackId, note)
+  )
   ipcMain.handle('vote:list', () => listVotes(votesDir()))
   ipcMain.handle('vote:write', (_event, vote: Vote) => writeVote(votesDir(), vote))
   ipcMain.handle('soundcheck:getSettings', async () => {
@@ -405,12 +367,33 @@ app.whenReady().then(() => {
   })
 })
 
+// will-quit fires once every window is closed. A note typed just before closing is sent to
+// this process while the window goes away, so its write can still be queued or half done at
+// this point. Exiting now would drop it (the write itself is atomic, so the file would keep
+// its previous content, but the edit would be lost). So the first will-quit is cancelled,
+// the pending file work is awaited, and quit is requested again.
+let quitAfterFileWork = false
+app.on('will-quit', (event) => {
+  meterService?.dispose()
+  if (quitAfterFileWork || !hasPendingFileWork()) return
+  event.preventDefault()
+  quitAfterFileWork = true
+  void fileWorkSettled().finally(() => app.quit())
+})
+
+// An exception nobody caught must not take the show down with it, and Electron's default for
+// the main process is a blocking error dialog. Log it and keep running: every IPC handler
+// already reports its own failure to the renderer through its rejected promise.
+process.on('uncaughtException', (error) => {
+  console.error('uncaught exception in the main process:', error)
+})
+process.on('unhandledRejection', (reason) => {
+  console.error('unhandled rejection in the main process:', reason)
+})
+
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
 // explicitly with Cmd + Q.
-app.on('will-quit', () => {
-  meterService?.dispose()
-})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

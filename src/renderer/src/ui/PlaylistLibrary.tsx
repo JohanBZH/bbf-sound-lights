@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen, Pencil, Trash2 } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
+import {
+  deleteSavedPlaylist,
+  loadPlaylistIntoDeck,
+  renameSavedPlaylist
+} from '../playlist/playlistController'
+import { reportError } from '../lib/reportError'
 import { Button } from '../components/ui/button'
 import {
   Command,
@@ -16,68 +22,55 @@ import ConfirmDialog from './ConfirmDialog'
 import type { Channel } from '../../../shared/types/midiEvents'
 
 export default function PlaylistLibrary(): React.JSX.Element {
-  const loadQueueTracks = useAppStore((state) => state.loadQueueTracks)
   const playlistLibraryVersion = useAppStore((state) => state.playlistLibraryVersion)
   const [playlistNames, setPlaylistNames] = useState<string[]>([])
   const [selectedPlaylist, setSelectedPlaylist] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
+  const [renameOverwrite, setRenameOverwrite] = useState<{ from: string; to: string } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
 
-  const refreshPlaylistNames = async (): Promise<void> => {
-    const names = await window.api.listPlaylists()
-    setPlaylistNames(names)
-    setSelectedPlaylist((current) => (current && names.includes(current) ? current : null))
-  }
-
+  // The one place the list is fetched. Every save, rename and delete (here or in a playlist
+  // panel) bumps playlistLibraryVersion, so this also runs after each of them.
   useEffect(() => {
-    window.api.listPlaylists().then((names) => {
-      setPlaylistNames(names)
-    })
+    let cancelled = false
+    window.api
+      .listPlaylists()
+      .then((names) => {
+        if (cancelled) return
+        setPlaylistNames(names)
+        setSelectedPlaylist((current) => (current && names.includes(current) ? current : null))
+      })
+      .catch((error: unknown) => reportError('Could not list the saved playlists', error))
+    return () => {
+      cancelled = true
+    }
   }, [playlistLibraryVersion])
 
   const handleLoad = async (channel: Channel): Promise<void> => {
-    if (!selectedPlaylist) {
-      return
+    if (selectedPlaylist) {
+      await loadPlaylistIntoDeck(channel, selectedPlaylist)
     }
-
-    const playlist = await window.api.readPlaylist(selectedPlaylist)
-    if (!playlist) {
-      return
-    }
-
-    loadQueueTracks(
-      channel,
-      playlist.tracks.map((track) => ({ filePath: track.filePath, note: track.note })),
-      selectedPlaylist
-    )
   }
 
   const handleDelete = async (): Promise<void> => {
     if (!deleteTarget) {
       return
     }
-    await window.api.deletePlaylist(deleteTarget)
+    const target = deleteTarget
     setDeleteTarget(null)
-    await refreshPlaylistNames()
+    await deleteSavedPlaylist(target)
   }
 
-  const handleRename = async (newName: string): Promise<void> => {
-    if (!renameTarget) {
-      return
+  // A rename is one operation in the main process (the file is moved), not "write a copy,
+  // then delete the original": nothing is lost if it fails halfway, and a name already used
+  // by another playlist is refused unless the operator confirms replacing it.
+  const handleRename = async (from: string, to: string, overwrite = false): Promise<void> => {
+    const outcome = await renameSavedPlaylist(from, to, overwrite)
+    if (outcome === 'name-taken') {
+      setRenameOverwrite({ from, to })
+    } else if (outcome === 'renamed') {
+      setSelectedPlaylist((current) => (current === from ? to : current))
     }
-    setRenameTarget(null)
-    if (newName === renameTarget) {
-      return
-    }
-
-    const playlist = await window.api.readPlaylist(renameTarget)
-    if (!playlist) {
-      return
-    }
-    await window.api.writePlaylist(newName, playlist)
-    await window.api.deletePlaylist(renameTarget)
-    setSelectedPlaylist(newName)
-    await refreshPlaylistNames()
   }
 
   return (
@@ -150,8 +143,28 @@ export default function PlaylistLibrary(): React.JSX.Element {
 
       <SaveNameDialog
         open={renameTarget !== null}
-        onSave={(name) => void handleRename(name)}
+        title="Rename playlist"
+        confirmLabel="Rename"
+        initialName={renameTarget ?? ''}
+        onSave={(name) => {
+          const from = renameTarget
+          setRenameTarget(null)
+          if (from) void handleRename(from, name)
+        }}
         onCancel={() => setRenameTarget(null)}
+      />
+      <ConfirmDialog
+        open={renameOverwrite !== null}
+        onOpenChange={(open) => !open && setRenameOverwrite(null)}
+        title={`A playlist named "${renameOverwrite?.to}" already exists. Replace it?`}
+        description={`"${renameOverwrite?.to}" will be lost.`}
+        confirmLabel="Replace"
+        destructive
+        onConfirm={() => {
+          const pending = renameOverwrite
+          setRenameOverwrite(null)
+          if (pending) void handleRename(pending.from, pending.to, true)
+        }}
       />
       <ConfirmDialog
         open={deleteTarget !== null}

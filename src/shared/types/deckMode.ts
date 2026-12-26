@@ -7,6 +7,12 @@ export type DeckMode = 'sampler' | 'loop' | 'hotcue' | 'effect'
 // order and every hardware cycle control (Vinyl, both wheels) share this single order.
 export const DECK_MODES: DeckMode[] = ['loop', 'effect', 'sampler', 'hotcue']
 
+// The bank the controller is in when it powers up, and the only one whose pads the screen
+// shows (see PadGrid.tsx). The store starts from it too: the LED scheduler lights the pads of
+// the store's current mode, and starting anywhere else lit a bank whose pads cannot be seen
+// or assigned while leaving the visible, assigned pads dark.
+export const INITIAL_DECK_MODE: DeckMode = 'loop'
+
 export const DECK_MODE_LABEL: Record<DeckMode, string> = {
   sampler: 'Sampler',
   loop: 'Loop',

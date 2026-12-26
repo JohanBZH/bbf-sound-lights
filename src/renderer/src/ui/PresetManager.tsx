@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { FolderOpen, Pencil, Trash2 } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import { applyPreset } from '../presets/applyPreset'
+import { reportError } from '../lib/reportError'
 import { Button } from '../components/ui/button'
 import {
   Combobox,
@@ -20,27 +21,45 @@ export default function PresetManager(): React.JSX.Element {
   const [presetNames, setPresetNames] = useState<string[]>([])
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
+  const [renameOverwrite, setRenameOverwrite] = useState<{ from: string; to: string } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
   const [missingFilePaths, setMissingFilePaths] = useState<string[] | null>(null)
 
   useEffect(() => {
-    window.api.listPresets().then((names) => {
-      setPresetNames(names)
-      setSelectedPreset((current) => (current && names.includes(current) ? current : null))
-    })
+    let cancelled = false
+    window.api
+      .listPresets()
+      .then((names) => {
+        if (cancelled) return
+        setPresetNames(names)
+        setSelectedPreset((current) => (current && names.includes(current) ? current : null))
+      })
+      .catch((error: unknown) => reportError('Could not list the saved presets', error))
+    return () => {
+      cancelled = true
+    }
   }, [presetLibraryVersion])
 
   const handleLoad = async (): Promise<void> => {
     if (!selectedPreset) {
       return
     }
-    const preset = await window.api.readPreset(selectedPreset)
-    if (!preset) {
-      return
-    }
-    const missing = await applyPreset(preset)
-    if (missing.length > 0) {
-      setMissingFilePaths(missing)
+    try {
+      const preset = await window.api.readPreset(selectedPreset)
+      if (!preset) {
+        useAppStore.getState().pushNotice({
+          kind: 'error',
+          message: `The preset "${selectedPreset}" no longer exists.`
+        })
+        refreshPresetLibrary()
+        return
+      }
+      const missing = await applyPreset(preset)
+      if (missing.length > 0) {
+        setMissingFilePaths(missing)
+      }
+    } catch (error) {
+      reportError(`Could not load the preset "${selectedPreset}"`, error)
     }
   }
 
@@ -48,26 +67,32 @@ export default function PresetManager(): React.JSX.Element {
     if (!deleteTarget) {
       return
     }
-    await window.api.deletePreset(deleteTarget)
+    const target = deleteTarget
     setDeleteTarget(null)
+    try {
+      await window.api.deletePreset(target)
+    } catch (error) {
+      reportError(`Could not delete the preset "${target}"`, error)
+    }
     refreshPresetLibrary()
   }
 
-  const handleRename = async (newName: string): Promise<void> => {
-    if (!renameTarget) {
+  // One operation in the main process (the file is moved), which refuses a name already used
+  // by another preset unless the operator confirmed replacing it.
+  const handleRename = async (from: string, to: string, overwrite = false): Promise<void> => {
+    if (to === from) {
       return
     }
-    setRenameTarget(null)
-    if (newName === renameTarget) {
-      return
+    try {
+      if (!overwrite && (await window.api.listPresets()).includes(to)) {
+        setRenameOverwrite({ from, to })
+        return
+      }
+      await window.api.renamePreset(from, to, overwrite)
+      setSelectedPreset(to)
+    } catch (error) {
+      reportError(`Could not rename the preset "${from}"`, error)
     }
-    const preset = await window.api.readPreset(renameTarget)
-    if (!preset) {
-      return
-    }
-    await window.api.writePreset(newName, preset)
-    await window.api.deletePreset(renameTarget)
-    setSelectedPreset(newName)
     refreshPresetLibrary()
   }
 
@@ -126,8 +151,28 @@ export default function PresetManager(): React.JSX.Element {
 
       <SaveNameDialog
         open={renameTarget !== null}
-        onSave={(name) => void handleRename(name)}
+        title="Rename preset"
+        confirmLabel="Rename"
+        initialName={renameTarget ?? ''}
+        onSave={(name) => {
+          const from = renameTarget
+          setRenameTarget(null)
+          if (from) void handleRename(from, name)
+        }}
         onCancel={() => setRenameTarget(null)}
+      />
+      <ConfirmDialog
+        open={renameOverwrite !== null}
+        onOpenChange={(open) => !open && setRenameOverwrite(null)}
+        title={`A preset named "${renameOverwrite?.to}" already exists. Replace it?`}
+        description={`"${renameOverwrite?.to}" will be lost.`}
+        confirmLabel="Replace"
+        destructive
+        onConfirm={() => {
+          const pending = renameOverwrite
+          setRenameOverwrite(null)
+          if (pending) void handleRename(pending.from, pending.to, true)
+        }}
       />
       <ConfirmDialog
         open={deleteTarget !== null}

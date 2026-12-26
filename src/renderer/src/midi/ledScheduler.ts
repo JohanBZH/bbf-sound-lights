@@ -34,6 +34,12 @@ let tick = 0
 const lastFrame = new Map<PadId, boolean>()
 
 export function setLedOutput(output: MIDIOutput | null): void {
+  if (output !== ledOutput) {
+    // Only changes are sent (see runTick), measured against what was last sent. A controller
+    // that was unplugged and plugged back in comes up with every LED off, so what was sent to
+    // the previous connection says nothing about this one: forget it and send everything.
+    lastFrame.clear()
+  }
   ledOutput = output
 }
 
@@ -58,7 +64,16 @@ function runTick(): void {
     const frame = ledFrameOn(condition, tick)
 
     if (condition === 'blinking' || lastFrame.get(padId) !== frame) {
-      sendPadLed(ledOutput, padId, frame)
+      try {
+        sendPadLed(ledOutput, padId, frame)
+      } catch (error) {
+        // send() throws once the port is closed (the controller was unplugged). This runs
+        // from a timer, three times a second: stop until connection.ts hands over a live
+        // output again, rather than throwing on every tick.
+        console.warn('MIDI LED output failed, waiting for the controller to reconnect:', error)
+        setLedOutput(null)
+        return
+      }
       lastFrame.set(padId, frame)
     }
   }

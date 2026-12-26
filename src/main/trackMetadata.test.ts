@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from 'vitest'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { readTrackDurations } from './trackMetadata'
+import { findMissingFiles, readTrackDurations } from './trackMetadata'
 
 const tempDirs: string[] = []
 
@@ -61,5 +61,30 @@ describe('readTrackDurations', () => {
 
     expect(Object.keys(durations)).toEqual([good])
     expect(durations[good]).toBeCloseTo(2)
+  })
+})
+
+describe('findMissingFiles', () => {
+  it('returns the paths that cannot be read, in the order they were given', async () => {
+    const dir = await makeTempDir()
+    const present = join(dir, 'here.wav')
+    await fs.writeFile(present, silentWav(8000, 1))
+
+    const missing = await findMissingFiles([
+      join(dir, 'gone-1.mp3'),
+      present,
+      join(dir, 'no-such-folder', 'gone-2.mp3')
+    ])
+
+    expect(missing).toEqual([join(dir, 'gone-1.mp3'), join(dir, 'no-such-folder', 'gone-2.mp3')])
+  })
+
+  it('returns nothing for an empty list or when every file is there', async () => {
+    const dir = await makeTempDir()
+    const present = join(dir, 'here.wav')
+    await fs.writeFile(present, silentWav(8000, 1))
+
+    expect(await findMissingFiles([])).toEqual([])
+    expect(await findMissingFiles([present])).toEqual([])
   })
 })

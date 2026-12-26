@@ -108,6 +108,45 @@ describe('MeterService', () => {
     expect(service.getStatus()).toMatchObject({ state: 'starting', fallback: true })
   })
 
+  // Regression: every device error triggered an immediate restart. A device that fails as soon
+  // as it is opened (busy, refused by the sound server) then failed again at once, and again:
+  // 100 failures produced 101 restarts and 201 status pushes with no time passing at all.
+  it('a device that fails before delivering audio is retried after the delay, not at once', () => {
+    const service = makeService()
+    service.start()
+    expect(native.startMeter).toHaveBeenCalledTimes(1)
+
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      native.report({ deviceError: 'device busy' })
+      // Nothing restarts until the retry delay has passed.
+      expect(native.startMeter).toHaveBeenCalledTimes(attempt)
+      expect(service.getStatus()).toMatchObject({ state: 'unavailable', error: 'device busy' })
+
+      vi.advanceTimersByTime(RETRY_DELAY_MS - 1)
+      expect(native.startMeter).toHaveBeenCalledTimes(attempt)
+      vi.advanceTimersByTime(1)
+      expect(native.startMeter).toHaveBeenCalledTimes(attempt + 1)
+    }
+  })
+
+  it('a running device that is lost still falls back immediately, then paces further failures', () => {
+    const service = makeService()
+    service.start()
+    native.report()
+    expect(service.getStatus().state).toBe('running')
+
+    native.devices = [INTERNAL]
+    native.report({ deviceError: 'device unplugged' })
+    // The fallback device is opened without waiting.
+    expect(native.startedOn).toEqual([USB.id, INTERNAL.id])
+
+    // It fails too, before ever running: this one waits.
+    native.report({ deviceError: 'device busy' })
+    expect(native.startMeter).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(RETRY_DELAY_MS)
+    expect(native.startMeter).toHaveBeenCalledTimes(3)
+  })
+
   it('reports unavailable and retries while no device exists', () => {
     native.devices = []
     const service = makeService()

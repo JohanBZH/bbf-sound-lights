@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowDown,
-  ArrowUp,
+  ArrowDownAZ,
+  ArrowDownZA,
   ChevronRight,
+  CircleAlert,
   FolderOpen,
+  ListRestart,
   ListX,
   Pause,
   Play,
@@ -14,8 +16,19 @@ import {
   SkipForward,
   Trash2
 } from 'lucide-react'
-import { useAppStore } from '../store/appStore'
+import {
+  nextQueueSortOrder,
+  queueHasUnsavedChanges,
+  queueOrderDiffersFromSaved,
+  queueTracksDifferFromSaved,
+  useAppStore,
+  type PlaylistQueueState,
+  type QueueSortOrder
+} from '../store/appStore'
 import { seek } from '../audio/trackPlayer'
+import { saveQueueAsPlaylist } from '../playlist/playlistController'
+import { reportError } from '../lib/reportError'
+import { readQueueTrackDrag, writeQueueTrackDrag } from '../lib/trackDrag'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
 import { deckAccent } from '../lib/deckAccent'
@@ -25,32 +38,103 @@ import SaveNameDialog from './SaveNameDialog'
 import ConfirmDialog from './ConfirmDialog'
 import MicToggleButton from './MicToggleButton'
 import type { Channel } from '../../../shared/types/midiEvents'
-import type { Playlist } from '../../../shared/types/playlist'
 import panelBg from '../assets/panel-bg.jpg'
 
 interface PlaylistPanelProps {
   channel: Channel
 }
 
+// The playback position changes several times a second while a track plays. These two small
+// components are the only ones that read it, so a tick re-renders a slider and a label
+// instead of the whole panel and its track table.
+function usePlayingTrackTiming(channel: Channel): { position: number; duration?: number } {
+  const position = useAppStore((state) => {
+    const queue = channel === 1 ? state.queue1 : state.queue2
+    const track = queue.playingIndex !== null ? queue.tracks[queue.playingIndex] : undefined
+    return track ? (state.trackPositions[track.filePath] ?? 0) : 0
+  })
+  const duration = useAppStore((state) => {
+    const queue = channel === 1 ? state.queue1 : state.queue2
+    const track = queue.playingIndex !== null ? queue.tracks[queue.playingIndex] : undefined
+    return track ? state.trackDurations[track.filePath] : undefined
+  })
+  return { position, duration }
+}
+
+function SeekBar({ channel, enabled }: { channel: Channel; enabled: boolean }): React.JSX.Element {
+  const { position, duration } = usePlayingTrackTiming(channel)
+  return (
+    <input
+      type="range"
+      aria-label="Seek"
+      min={0}
+      max={duration ?? 0}
+      step={0.1}
+      value={position}
+      disabled={!enabled}
+      onChange={(event) => seek(channel, Number(event.target.value))}
+      className="w-full accent-secondary"
+    />
+  )
+}
+
+function PositionLabel({
+  channel,
+  enabled
+}: {
+  channel: Channel
+  enabled: boolean
+}): React.JSX.Element {
+  const { position, duration } = usePlayingTrackTiming(channel)
+  return (
+    <span className="ml-1 min-w-22 text-xs tabular-nums text-text-muted">
+      {enabled ? `${formatDuration(position)} / ${formatDuration(duration)}` : '--:-- / --:--'}
+    </span>
+  )
+}
+
+/** Tooltip of the bound playlist's name: what is saved by itself and what is waiting for Save. */
+function describeBinding(queue: PlaylistQueueState): string {
+  const waiting: string[] = []
+  if (queueTracksDifferFromSaved(queue)) {
+    waiting.push('Tracks were added or removed since the last save.')
+  }
+  if (queueOrderDiffersFromSaved(queue)) {
+    waiting.push('The tracks are not in the saved order.')
+  }
+  if (waiting.length === 0) {
+    return 'Notes are saved to this playlist automatically. Everything else is saved when you click Save.'
+  }
+  waiting.push('Click Save to write the queue as it is. Notes are saved automatically.')
+  return waiting.join(' ')
+}
+
+// The sort button shows what its next click does. Which of the three that is comes from the
+// order the queue is in (see nextQueueSortOrder), so the button holds no state of its own.
+const SORT_BUTTON: Record<QueueSortOrder, { label: string; Icon: typeof ArrowDownAZ }> = {
+  asc: { label: 'Sort by name ascending', Icon: ArrowDownAZ },
+  desc: { label: 'Sort by name descending', Icon: ArrowDownZA },
+  saved: { label: 'Back to the saved order', Icon: ListRestart }
+}
+
 export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JSX.Element {
   const queue = useAppStore((state) => (channel === 1 ? state.queue1 : state.queue2))
   const trackDurations = useAppStore((state) => state.trackDurations)
-  const trackPositions = useAppStore((state) => state.trackPositions)
+  const trackErrors = useAppStore((state) => state.trackErrors)
   const setQueueFocus = useAppStore((state) => state.setQueueFocus)
   const moveQueueFocus = useAppStore((state) => state.moveQueueFocus)
   const togglePlayStop = useAppStore((state) => state.togglePlayStop)
   const removeQueueTrack = useAppStore((state) => state.removeQueueTrack)
+  const reorderQueueTrack = useAppStore((state) => state.reorderQueueTrack)
+  const sortQueueTracks = useAppStore((state) => state.sortQueueTracks)
   const addQueueTrack = useAppStore((state) => state.addQueueTrack)
-  const sortQueueTracksByName = useAppStore((state) => state.sortQueueTracksByName)
   const loadQueueTracks = useAppStore((state) => state.loadQueueTracks)
   const playQueueTrackAt = useAppStore((state) => state.playQueueTrackAt)
   const skipQueueTrack = useAppStore((state) => state.skipQueueTrack)
-  const reorderQueueTrack = useAppStore((state) => state.reorderQueueTrack)
   const cycleRepeatMode = useAppStore((state) => state.cycleRepeatMode)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [overwriteName, setOverwriteName] = useState<string | null>(null)
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc')
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([])
 
   // Keeps actual DOM focus following the store's focusIndex, whichever action moved it
@@ -62,15 +146,14 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
     }
   }, [queue.focusIndex])
 
-  const handleSort = (): void => {
-    sortQueueTracksByName(channel, sortDirection)
-    setSortDirection((direction) => (direction === 'asc' ? 'desc' : 'asc'))
-  }
-
   const handleAddTrack = async (): Promise<void> => {
-    const filePaths = await window.api.showOpenAudioFileDialog()
-    for (const filePath of filePaths) {
-      addQueueTrack(channel, filePath)
+    try {
+      const filePaths = await window.api.showOpenAudioFileDialog()
+      for (const filePath of filePaths) {
+        addQueueTrack(channel, filePath)
+      }
+    } catch (error) {
+      reportError('Could not open the file dialog', error)
     }
   }
 
@@ -109,8 +192,12 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   }
 
   const playingTrack = queue.playingIndex !== null ? queue.tracks[queue.playingIndex] : undefined
-  const duration = playingTrack ? trackDurations[playingTrack.filePath] : undefined
-  const position = playingTrack ? (trackPositions[playingTrack.filePath] ?? 0) : 0
+  const boundName = queue.loadedPlaylistName
+  // Whether the deck holds something its saved playlist does not: tracks added, removed, moved
+  // or sorted. All of it is written by the Save button only.
+  const hasUnsavedChanges = queueHasUnsavedChanges(queue)
+  const nextSort = nextQueueSortOrder(queue)
+  const sortButton = SORT_BUTTON[nextSort]
 
   const handleDrop = (event: React.DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
@@ -127,28 +214,32 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
       return
     }
 
-    // Also accept an in-app drag (e.g. a row dragged from SampleLibrary's imported-files
-    // list), which uses the same 'text/plain' file-path convention as dropping onto a Pad.
+    // Also accept an in-app drag that carries a file path as 'text/plain', the same convention
+    // as dropping onto a Pad.
     const filePath = event.dataTransfer.getData('text/plain')
     if (filePath) {
       addQueueTrack(channel, filePath)
     }
   }
 
-  const writeAndClose = async (name: string): Promise<void> => {
-    const playlist: Playlist = { tracks: queue.tracks }
-    await window.api.writePlaylist(name, playlist)
-    useAppStore.getState().refreshPlaylistLibrary()
-    setDialogOpen(false)
+  // Keeping the name the queue is bound to replaces that playlist; any other name creates a
+  // new one, and asks first if that name is already used by another playlist. A failed save
+  // is reported by the controller and leaves the dialog open, so the name is not lost.
+  const handleSave = async (name: string, overwrite = false): Promise<void> => {
+    const outcome = await saveQueueAsPlaylist(channel, name, overwrite)
+    if (outcome === 'name-taken') {
+      setOverwriteName(name)
+    } else if (outcome === 'saved') {
+      setDialogOpen(false)
+    }
   }
 
-  const handleSave = async (name: string): Promise<void> => {
-    const existingNames = await window.api.listPlaylists()
-    if (existingNames.includes(name)) {
-      setOverwriteName(name)
-      return
-    }
-    await writeAndClose(name)
+  const describeSave = (name: string): string | null => {
+    if (name === '') return null
+    if (name === boundName) return `Replaces the saved playlist "${name}" with this queue.`
+    return boundName === null
+      ? `Saves this queue as the playlist "${name}".`
+      : `Creates the playlist "${name}". "${boundName}" stays as it is.`
   }
 
   const {
@@ -173,11 +264,24 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
       />
       <div className="relative z-10 flex h-full w-full flex-col gap-2 p-3">
         <div className="flex items-center justify-between">
-          <span className={cn('text-sm font-semibold', accentTextClass)}>
+          <span className={cn('min-w-0 text-sm font-semibold', accentTextClass)}>
             Playlist {channel === 1 ? 'A' : 'B'}
             <span className="ml-2 text-xs font-normal text-text-muted">
               {queue.tracks.length} tracks · {formatDuration(totalSeconds)}
             </span>
+            {/* Which saved playlist the notes are written to, if any -- and whether the deck
+                has something only the Save button writes: tracks added, removed, moved or
+                sorted. */}
+            {boundName !== null && (
+              <span
+                className="block truncate text-xs font-normal text-text-muted"
+                data-testid="queue-bound-playlist"
+                title={describeBinding(queue)}
+              >
+                {boundName}
+                {hasUnsavedChanges && <span className="text-quaternary"> · unsaved changes</span>}
+              </span>
+            )}
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -195,12 +299,12 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
               variant="outline"
               size="icon"
               className={accentOutlineClass}
-              aria-label={
-                sortDirection === 'asc' ? 'Sort by name ascending' : 'Sort by name descending'
-              }
-              onClick={handleSort}
+              aria-label={sortButton.label}
+              title={sortButton.label}
+              disabled={queue.tracks.length < 2}
+              onClick={() => sortQueueTracks(channel, nextSort)}
             >
-              {sortDirection === 'asc' ? <ArrowDown /> : <ArrowUp />}
+              <sortButton.Icon />
             </Button>
             <Button
               type="button"
@@ -221,9 +325,10 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                 const isFocused = queue.focusIndex === index
                 const isPlaying = queue.playingIndex === index
                 const isUpNext = !isPlaying && index === upNextIndex
+                const error = trackErrors[track.filePath]
                 return (
                   <tr
-                    key={`${track.filePath}-${index}`}
+                    key={track.id}
                     ref={(el) => {
                       rowRefs.current[index] = el
                     }}
@@ -236,18 +341,19 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                     onDoubleClick={() => playQueueTrackAt(channel, index)}
                     onFocus={() => setQueueFocus(channel, index)}
                     onDragStart={(event) => {
-                      event.dataTransfer.setData('application/x-queue-track-index', String(index))
+                      writeQueueTrackDrag(event.dataTransfer, { channel, trackId: track.id })
                     }}
                     onDragOver={(event) => event.preventDefault()}
                     onDrop={(event) => {
                       event.preventDefault()
-                      const raw = event.dataTransfer.getData('application/x-queue-track-index')
-                      // Empty string means this wasn't a reorder drag -- don't stop propagation,
-                      // so it bubbles up to the container's own handleDrop (OS files / an
-                      // in-app text/plain drag from elsewhere, e.g. SampleLibrary).
-                      if (raw === '') return
+                      const drag = readQueueTrackDrag(event.dataTransfer)
+                      // Only a row of this same deck is a reorder. Anything else (OS files, a
+                      // file path as text, a row of the other deck) is not stopped here, so it
+                      // bubbles up to the container's own handleDrop.
+                      if (drag === null || drag.channel !== channel) return
                       event.stopPropagation()
-                      reorderQueueTrack(channel, Number(raw), index)
+                      const fromIndex = queue.tracks.findIndex((item) => item.id === drag.trackId)
+                      if (fromIndex !== -1) reorderQueueTrack(channel, fromIndex, index)
                     }}
                     onKeyDown={(event) => {
                       if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -278,7 +384,18 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                           data-testid={`queue-track-row-${index}-up-next`}
                         />
                       )}
-                      {trackName(track.filePath)}
+                      {error !== undefined && (
+                        <span
+                          title={error}
+                          aria-label={error}
+                          data-testid={`queue-track-row-${index}-error`}
+                        >
+                          <CircleAlert className="mr-1 inline size-3.5 text-quaternary" />
+                        </span>
+                      )}
+                      <span className={cn(error !== undefined && 'text-text-muted line-through')}>
+                        {trackName(track.filePath)}
+                      </span>
                     </td>
                     <td className="px-2 py-1.5 text-text-muted">
                       {formatDuration(trackDurations[track.filePath])}
@@ -304,17 +421,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           </table>
         </div>
 
-        <input
-          type="range"
-          aria-label="Seek"
-          min={0}
-          max={duration ?? 0}
-          step={0.1}
-          value={position}
-          disabled={!playingTrack}
-          onChange={(event) => seek(channel, Number(event.target.value))}
-          className="w-full accent-secondary"
-        />
+        <SeekBar channel={channel} enabled={playingTrack !== undefined} />
         <div className="flex items-center justify-center gap-2">
           <Button
             type="button"
@@ -367,15 +474,14 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           >
             <ListX />
           </Button>
-          <span className="ml-1 min-w-22 text-xs tabular-nums text-text-muted">
-            {playingTrack
-              ? `${formatDuration(position)} / ${formatDuration(duration)}`
-              : '--:-- / --:--'}
-          </span>
+          <PositionLabel channel={channel} enabled={playingTrack !== undefined} />
         </div>
 
         <SaveNameDialog
           open={dialogOpen}
+          title="Save playlist"
+          initialName={boundName ?? ''}
+          describe={describeSave}
           onSave={(name) => void handleSave(name)}
           onCancel={() => setDialogOpen(false)}
         />
@@ -397,7 +503,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           confirmLabel="Overwrite"
           destructive
           onConfirm={() => {
-            if (overwriteName) void writeAndClose(overwriteName)
+            if (overwriteName) void handleSave(overwriteName, true)
             setOverwriteName(null)
           }}
         />

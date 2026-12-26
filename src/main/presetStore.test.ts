@@ -2,7 +2,7 @@ import { describe, expect, it, afterEach } from 'vitest'
 import { promises as fs } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { readPreset, writePreset, listPresets, deletePreset } from './presetStore'
+import { readPreset, writePreset, listPresets, deletePreset, renamePreset } from './presetStore'
 import type { Preset } from '../shared/types/preset'
 import { ALL_PAD_IDS } from '../shared/types/padId'
 
@@ -107,5 +107,81 @@ describe('presetStore', () => {
     await expect(
       deletePreset(join(tmpdir(), 'sampler-presets-never-created'), 'anything')
     ).resolves.toBeUndefined()
+  })
+})
+
+describe('presetStore robustness', () => {
+  // Regression: a preset saved before the extra pads existed (or edited by hand) used to be
+  // returned as it was on disk, and applying it threw on the first pad it did not contain.
+  it('readPreset completes an older file: missing pads and mixer get their defaults', async () => {
+    const dir = await makeTempPresetsDir()
+    await fs.writeFile(
+      join(dir, 'old.json'),
+      JSON.stringify({
+        pads: {
+          'deck1-loop-in': {
+            filePath: '/s/thunder.wav',
+            sampleName: 'Thunder',
+            playbackMode: 'loop',
+            gainTrim: 0.4
+          }
+        }
+      }),
+      'utf-8'
+    )
+
+    const loaded = await readPreset(dir, 'old')
+
+    expect(Object.keys(loaded!.pads).sort()).toEqual([...ALL_PAD_IDS].sort())
+    expect(loaded!.pads['deck1-loop-in'].sampleName).toBe('Thunder')
+    expect(loaded!.pads['deck2-extra-1']).toEqual(samplePreset.pads['deck2-extra-1'])
+    expect(loaded!.mixer).toEqual(samplePreset.mixer)
+  })
+
+  it('reports a damaged file by name instead of a JSON syntax error', async () => {
+    const dir = await makeTempPresetsDir()
+    await fs.writeFile(join(dir, 'cut.json'), '{"pads":{"deck1-lo', 'utf-8')
+
+    await expect(readPreset(dir, 'cut')).rejects.toThrow(
+      'The preset "cut" is damaged and cannot be read.'
+    )
+  })
+
+  it('refuses a name that is not a valid file name, and writes nothing', async () => {
+    const root = await makeTempPresetsDir()
+    const dir = join(root, 'presets')
+
+    await expect(writePreset(dir, 'intro/outro', samplePreset)).rejects.toThrow(/cannot contain/i)
+    await expect(writePreset(dir, '../escaped', samplePreset)).rejects.toThrow(/cannot contain/i)
+    await expect(readPreset(dir, '../escaped')).rejects.toThrow(/invalid/i)
+
+    expect(await fs.readdir(root)).toEqual([])
+  })
+
+  it('renamePreset moves the preset and refuses to replace another one unless told to', async () => {
+    const dir = await makeTempPresetsDir()
+    const other: Preset = { ...samplePreset, mixer: { ...samplePreset.mixer, crossfader: 0.9 } }
+    await writePreset(dir, 'mine', samplePreset)
+    await writePreset(dir, 'other', other)
+
+    await renamePreset(dir, 'mine', 'renamed')
+    expect(await listPresets(dir)).toEqual(['other', 'renamed'])
+
+    await expect(renamePreset(dir, 'renamed', 'other')).rejects.toThrow(
+      'A preset named "other" already exists.'
+    )
+    expect((await readPreset(dir, 'other'))?.mixer.crossfader).toBe(0.9)
+
+    await renamePreset(dir, 'renamed', 'other', true)
+    expect(await listPresets(dir)).toEqual(['other'])
+    expect((await readPreset(dir, 'other'))?.mixer.crossfader).toBe(0.5)
+  })
+
+  it('leaves no temporary file in the presets directory after a write', async () => {
+    const dir = await makeTempPresetsDir()
+
+    await writePreset(dir, 'clean', samplePreset)
+
+    expect(await fs.readdir(dir)).toEqual(['clean.json'])
   })
 })

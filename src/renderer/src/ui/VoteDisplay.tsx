@@ -120,9 +120,14 @@ export default function VoteDisplay(): React.JSX.Element {
       gotPush.current = true
       setState(next)
     })
-    void window.api.getVoteDisplayState().then((initial) => {
-      if (!cancelled && !gotPush.current) setState(initial)
-    })
+    // This window has no operator in front of it: a failure is logged, and the display stays
+    // on its initial screen until the next state is pushed.
+    window.api
+      .getVoteDisplayState()
+      .then((initial) => {
+        if (!cancelled && !gotPush.current) setState(initial)
+      })
+      .catch((error: unknown) => console.error('could not read the display state:', error))
     return () => {
       cancelled = true
       off()
@@ -133,7 +138,9 @@ export default function VoteDisplay(): React.JSX.Element {
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        void window.api.closeVoteDisplay()
+        window.api
+          .closeVoteDisplay()
+          .catch((error: unknown) => console.error('could not close the display:', error))
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -147,7 +154,11 @@ export default function VoteDisplay(): React.JSX.Element {
       data-phase={state.phase}
       role="status"
       aria-live="polite"
-      onDoubleClick={() => void window.api.toggleVoteDisplayFrameless()}
+      onDoubleClick={() =>
+        void window.api
+          .toggleVoteDisplayFrameless()
+          .catch((error: unknown) => console.error('could not toggle the frame:', error))
+      }
     >
       {screenFor(state)}
     </main>

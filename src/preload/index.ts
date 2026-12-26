@@ -15,23 +15,23 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 // Custom APIs for renderer
 const api: AppApi = {
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
-  getHomeDirectory: () => ipcRenderer.invoke('fs:getHomeDirectory'),
-  listDirectory: (dirPath) => ipcRenderer.invoke('fs:listDirectory', dirPath),
   readFileBytes: (filePath) => ipcRenderer.invoke('fs:readFileBytes', filePath),
+  findMissingFiles: (filePaths) => ipcRenderer.invoke('fs:findMissingFiles', filePaths),
   getTrackDurations: (filePaths) => ipcRenderer.invoke('audio:getTrackDurations', filePaths),
   showOpenAudioFileDialog: () => ipcRenderer.invoke('dialog:showOpenAudioFileDialog'),
-  getImportedFiles: () => ipcRenderer.invoke('library:getImportedFiles'),
-  addImportedFiles: (filePaths) => ipcRenderer.invoke('library:addImportedFiles', filePaths),
-  removeImportedFiles: (filePaths) => ipcRenderer.invoke('library:removeImportedFiles', filePaths),
-  clearImportedFiles: () => ipcRenderer.invoke('library:clearImportedFiles'),
   writePreset: (name, preset) => ipcRenderer.invoke('preset:write', name, preset),
   readPreset: (name) => ipcRenderer.invoke('preset:read', name),
   listPresets: () => ipcRenderer.invoke('preset:list'),
   deletePreset: (name) => ipcRenderer.invoke('preset:delete', name),
+  renamePreset: (from, to, overwrite) => ipcRenderer.invoke('preset:rename', from, to, overwrite),
   writePlaylist: (name, playlist) => ipcRenderer.invoke('playlist:write', name, playlist),
   readPlaylist: (name) => ipcRenderer.invoke('playlist:read', name),
   listPlaylists: () => ipcRenderer.invoke('playlist:list'),
   deletePlaylist: (name) => ipcRenderer.invoke('playlist:delete', name),
+  renamePlaylist: (from, to, overwrite) =>
+    ipcRenderer.invoke('playlist:rename', from, to, overwrite),
+  setPlaylistTrackNote: (name, trackId, note) =>
+    ipcRenderer.invoke('playlist:setTrackNote', name, trackId, note),
   // Synchronous, renderer/preload-side call (not an IPC round trip) -- webUtils.getPathForFile
   // is the modern replacement for the deprecated File.path property, needed to resolve a
   // real filesystem path from a File object dropped in from the OS in a contextIsolated

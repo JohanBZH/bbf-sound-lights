@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs'
-import { dirname } from 'path'
 import { DEFAULT_SOUNDCHECK_SETTINGS, type SoundcheckSettings } from '../shared/types/soundcheck'
+import { serialized, writeJsonAtomic } from './jsonFile'
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -39,6 +39,5 @@ export async function readSettings(filePath: string): Promise<SoundcheckSettings
 }
 
 export async function writeSettings(filePath: string, settings: SoundcheckSettings): Promise<void> {
-  await fs.mkdir(dirname(filePath), { recursive: true })
-  await fs.writeFile(filePath, JSON.stringify(settings, null, 2), 'utf-8')
+  await serialized(filePath, () => writeJsonAtomic(filePath, settings))
 }

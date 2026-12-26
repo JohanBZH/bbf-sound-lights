@@ -1,12 +1,11 @@
 import { useAppStore } from '../store/appStore'
 import { trackName } from '../lib/trackName'
-import { flushQueueNotes } from '../lib/flushQueueNotes'
+import { editTrackNote, flushPendingNoteSaves } from '../playlist/playlistController'
 
 export default function Notes(): React.JSX.Element {
   const lastFocusedChannel = useAppStore((state) => state.lastFocusedChannel)
   const queue1 = useAppStore((state) => state.queue1)
   const queue2 = useAppStore((state) => state.queue2)
-  const setTrackNote = useAppStore((state) => state.setTrackNote)
 
   const queue = lastFocusedChannel === 1 ? queue1 : lastFocusedChannel === 2 ? queue2 : null
   const focusIndex = queue?.focusIndex ?? null
@@ -30,16 +29,14 @@ export default function Notes(): React.JSX.Element {
         disabled={!track}
         placeholder={track ? 'Add a note for this track…' : 'Focus a playlist track to add a note'}
         value={track?.note ?? ''}
+        // The store is updated on every keystroke; the saved playlist (if the queue comes from
+        // one) a moment after the last one, or at once when the field loses focus.
         onChange={(event) => {
           if (lastFocusedChannel !== null && focusIndex !== null) {
-            setTrackNote(lastFocusedChannel, focusIndex, event.target.value)
+            editTrackNote(lastFocusedChannel, focusIndex, event.target.value)
           }
         }}
-        onBlur={() => {
-          if (lastFocusedChannel !== null) {
-            void flushQueueNotes(lastFocusedChannel)
-          }
-        }}
+        onBlur={() => void flushPendingNoteSaves()}
         className="min-h-0 flex-1 resize-none rounded-md border border-white/15 bg-transparent p-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50"
       />
     </div>

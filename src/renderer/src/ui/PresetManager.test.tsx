@@ -18,6 +18,7 @@ let writePreset: ReturnType<typeof vi.fn>
 let listPresets: ReturnType<typeof vi.fn>
 let readPreset: ReturnType<typeof vi.fn>
 let deletePreset: ReturnType<typeof vi.fn>
+let renamePreset: ReturnType<typeof vi.fn>
 
 const fakePreset = { pads: {}, mixer: {} } as unknown as Preset
 
@@ -26,13 +27,15 @@ beforeEach(() => {
   listPresets = vi.fn(() => Promise.resolve<string[]>(['saved-a', 'saved-b']))
   readPreset = vi.fn(() => Promise.resolve(fakePreset))
   deletePreset = vi.fn(() => Promise.resolve())
+  renamePreset = vi.fn(() => Promise.resolve())
   applyPresetMock.mockClear()
   applyPresetMock.mockResolvedValue([])
 
   Object.defineProperty(window, 'api', {
     configurable: true,
-    value: { writePreset, listPresets, readPreset, deletePreset }
+    value: { writePreset, listPresets, readPreset, deletePreset, renamePreset }
   })
+  useAppStore.setState({ notices: [] })
 })
 
 async function selectPreset(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
@@ -95,12 +98,55 @@ describe('PresetManager', () => {
     await selectPreset(user, 'saved-a')
     await user.click(screen.getByRole('button', { name: /rename preset/i }))
     const input = screen.getByRole('textbox')
+    expect(input).toHaveValue('saved-a')
     await user.clear(input)
     await user.type(input, 'renamed{Enter}')
 
-    await waitFor(() => expect(readPreset).toHaveBeenCalledWith('saved-a'))
-    expect(writePreset).toHaveBeenCalledWith('renamed', fakePreset)
-    expect(deletePreset).toHaveBeenCalledWith('saved-a')
+    // One rename in the main process, not "write a copy, then delete the original".
+    await waitFor(() => expect(renamePreset).toHaveBeenCalledWith('saved-a', 'renamed', false))
+    expect(writePreset).not.toHaveBeenCalled()
+    expect(deletePreset).not.toHaveBeenCalled()
+  })
+
+  // Regression: renaming onto an existing name silently replaced that preset.
+  it('renaming onto the name of another preset asks before replacing it', async () => {
+    const user = userEvent.setup()
+    render(<PresetManager />)
+    await waitFor(() => expect(listPresets).toHaveBeenCalled())
+
+    await selectPreset(user, 'saved-a')
+    await user.click(screen.getByRole('button', { name: /rename preset/i }))
+    const input = screen.getByRole('textbox')
+    await user.clear(input)
+    await user.type(input, 'saved-b{Enter}')
+
+    expect(await screen.findByText(/a preset named "saved-b" already exists/i)).toBeInTheDocument()
+    expect(renamePreset).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /^replace$/i }))
+    await waitFor(() => expect(renamePreset).toHaveBeenCalledWith('saved-a', 'saved-b', true))
+  })
+
+  it('a preset that cannot be read is reported instead of failing silently', async () => {
+    readPreset.mockRejectedValue(
+      new Error(
+        `Error invoking remote method 'preset:read': Error: The preset "saved-a" is damaged and cannot be read.`
+      )
+    )
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const user = userEvent.setup()
+    render(<PresetManager />)
+    await waitFor(() => expect(listPresets).toHaveBeenCalled())
+
+    await selectPreset(user, 'saved-a')
+    await user.click(screen.getByRole('button', { name: /load preset/i }))
+
+    await waitFor(() => expect(useAppStore.getState().notices).toHaveLength(1))
+    expect(useAppStore.getState().notices[0].message).toBe(
+      'Could not load the preset "saved-a": The preset "saved-a" is damaged and cannot be read.'
+    )
+    expect(applyPresetMock).not.toHaveBeenCalled()
+    consoleError.mockRestore()
   })
 
   it('deleting requires confirmation via the dialog', async () => {

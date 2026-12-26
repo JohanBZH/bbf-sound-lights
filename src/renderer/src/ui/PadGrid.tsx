@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { extraPadIdsForDeck, getPadChannel, type PadId } from '../../../shared/types/padId'
-import { padIdsForDeckMode, type DeckMode } from '../../../shared/types/deckMode'
+import { INITIAL_DECK_MODE, padIdsForDeckMode, type DeckMode } from '../../../shared/types/deckMode'
 import type { PlaybackMode } from '../../../shared/types/playbackMode'
 import { useAppStore } from '../store/appStore'
 import { assignSampleToPad } from './assignSampleToPad'
 import Knob from './Knob'
 import { deckAccent } from '../lib/deckAccent'
 import { cn } from '../lib/utils'
+import { reportError } from '../lib/reportError'
+import { trackName } from '../lib/trackName'
 import panelBg from '../assets/panel-bg.jpg'
 import { Zap, ToggleLeft, Repeat } from 'lucide-react'
 import './PadGrid.css'
@@ -33,7 +35,7 @@ import './PadGrid.css'
 //   <h2 className={DECK_MODE_TEXT_COLOR[activeMode]}>Deck {deckNumber === 1 ? 'A' : 'B'}</h2>
 //   <DeckModeTabs deckNumber={deckNumber} />
 //   {hiddenIndicator ? <span className={cn('hidden-indicator-dot', DECK_MODE_COLOR[hiddenIndicator.mode])} ... /> : null}
-const LOCKED_DECK_MODE: DeckMode = 'loop'
+const LOCKED_DECK_MODE: DeckMode = INITIAL_DECK_MODE
 
 const PLAYBACK_MODE_ICONS: { value: PlaybackMode; Icon: typeof Zap; label: string }[] = [
   { value: 'one-shot-retrigger', Icon: Zap, label: 'One-shot / retrigger' },
@@ -64,6 +66,13 @@ function Pad({ padId, label, borderColorClass, className }: PadProps): React.JSX
     event.preventDefault()
   }
 
+  // A file that cannot be read or decoded leaves the pad as it was (see assignSampleToPad);
+  // the operator is told which file and why, instead of the drop silently doing nothing.
+  const assign = (filePath: string): Promise<void> =>
+    assignSampleToPad(padId, filePath).catch((error: unknown) =>
+      reportError(`Could not load "${trackName(filePath)}" on pad ${label}`, error)
+    )
+
   const handleDrop = (event: React.DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
     // A pad holds exactly one sample, so if multiple files are dropped at once (unlike a
@@ -72,21 +81,25 @@ function Pad({ padId, label, borderColorClass, className }: PadProps): React.JSX
     if (droppedFile) {
       const filePath = window.api.getPathForFile(droppedFile)
       if (filePath) {
-        void assignSampleToPad(padId, filePath)
+        void assign(filePath)
       }
       return
     }
 
     const filePath = event.dataTransfer.getData('text/plain')
     if (filePath) {
-      void assignSampleToPad(padId, filePath)
+      void assign(filePath)
     }
   }
 
   const handleClick = async (): Promise<void> => {
-    const [filePath] = await window.api.showOpenAudioFileDialog()
-    if (filePath) {
-      await assignSampleToPad(padId, filePath)
+    try {
+      const [filePath] = await window.api.showOpenAudioFileDialog()
+      if (filePath) {
+        await assign(filePath)
+      }
+    } catch (error) {
+      reportError('Could not open the file dialog', error)
     }
   }
 

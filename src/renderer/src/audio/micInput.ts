@@ -1,6 +1,7 @@
 import { useAppStore, type AppState } from '../store/appStore'
 import { getAudioContext } from './audioContext'
 import { getChannelVolumeInput } from './audioEngine'
+import { errorMessage } from '../lib/reportError'
 
 // FR25: mic -> channel B. The playback path only: level measurement is native (AD-12) and never
 // goes through here. Chain: MediaStreamAudioSourceNode -> micGain -> channel 2 volume, so the
@@ -16,6 +17,27 @@ let stream: MediaStream | null = null
 // Label of the device the open stream was requested for (null = system default).
 let openedFor: string | null = null
 let opening: Promise<void> | null = null
+
+// Opening can fail for reasons that fix themselves (the device is busy, or is being plugged
+// in) and for reasons that do not (permission refused). Either way the answer is to try
+// again later, with a growing pause: retrying at once fails at once, and a loop of immediate
+// retries never lets anything else run. The last delay repeats for as long as the mic stays
+// switched on.
+export const MIC_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000]
+const MIC_NOTICE_KEY = 'mic-input'
+
+let failures = 0
+// The device whose last attempt failed, while its retry is pending. `undefined`: none.
+let failedFor: string | null | undefined = undefined
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelRetry(): void {
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer)
+    retryTimer = null
+  }
+  failedFor = undefined
+}
 
 /** The voice is heard only if the user switched it on AND no take is measuring the room. */
 export function isMicAudible(state: AppState): boolean {
@@ -83,11 +105,43 @@ async function openStream(label: string | null): Promise<void> {
   if (micGain) source.connect(micGain)
 }
 
+function onOpenFailed(label: string | null, error: unknown): void {
+  console.error('mic input failed to open:', error)
+  failures += 1
+  // Said once per streak of failures, not on every retry.
+  if (failures === 1) {
+    useAppStore.getState().pushNotice({
+      kind: 'warning',
+      key: MIC_NOTICE_KEY,
+      message: `The microphone could not be opened (${errorMessage(error)}). Trying again.`
+    })
+  }
+  failedFor = label
+  const delay = MIC_RETRY_DELAYS_MS[Math.min(failures - 1, MIC_RETRY_DELAYS_MS.length - 1)]
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    failedFor = undefined
+    const state = useAppStore.getState()
+    if (state.micEnabled) ensureStream(wantedDeviceLabel(state))
+  }, delay)
+}
+
 function ensureStream(label: string | null): void {
   if (opening) return
   if (stream && openedFor === label) return
+  // This device just failed and its retry is scheduled: wait for it. A different device is
+  // new information (the meter moved to another mic), so it is tried straight away.
+  if (retryTimer !== null && failedFor === label) return
+  cancelRetry()
+
   opening = openStream(label)
-    .catch((error) => console.error('mic input failed to open:', error))
+    .then(
+      () => {
+        if (failures > 0) useAppStore.getState().clearNotice(MIC_NOTICE_KEY)
+        failures = 0
+      },
+      (error: unknown) => onOpenFailed(label, error)
+    )
     .finally(() => {
       opening = null
       // The device may have changed while this one was opening.
@@ -113,6 +167,10 @@ export function initMicInput(): void {
     // operator chose one device for both paths).
     if (state.micEnabled) {
       ensureStream(wantedDeviceLabel(state))
+    } else if (prev.micEnabled) {
+      // Switched off: nothing left to retry for. Switching it back on starts afresh.
+      cancelRetry()
+      failures = 0
     }
     const audible = isMicAudible(state)
     if (audible !== isMicAudible(prev)) {
@@ -128,4 +186,6 @@ export function resetMicInput(): void {
   micGain = null
   openedFor = null
   opening = null
+  cancelRetry()
+  failures = 0
 }

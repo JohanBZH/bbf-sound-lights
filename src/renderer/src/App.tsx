@@ -11,10 +11,12 @@ import NotesVotePanel from './ui/NotesVotePanel'
 import LiveLevel from './ui/LiveLevel'
 import SoundcheckSettingsButton from './ui/SoundcheckSettingsButton'
 import FallbackWarning from './ui/FallbackWarning'
+import Notices from './ui/Notices'
 import { initMicInput } from './audio/micInput'
 import { initSoundcheck } from './soundcheck/soundcheckController'
 import { initVoteDisplayController } from './soundcheck/voteDisplayController'
-import { flushQueueNotes } from './lib/flushQueueNotes'
+import { flushPendingNoteSaves } from './playlist/playlistController'
+import { reportError } from './lib/reportError'
 import PlaylistLibrary from './ui/PlaylistLibrary'
 import PlaylistPanel from './ui/PlaylistPanel'
 import ConnectionStatus from './ui/ConnectionStatus'
@@ -42,7 +44,9 @@ function App(): React.JSX.Element {
     initMidiConnection()
     initMicInput()
     initVoteDisplayController()
-    void initSoundcheck()
+    initSoundcheck().catch((error: unknown) =>
+      reportError('Could not start the sound meter', error)
+    )
   }, [])
 
   useEffect(() => {
@@ -50,7 +54,9 @@ function App(): React.JSX.Element {
     // call preventDefault() on Escape while open, so they keep priority over this shortcut.
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
-        void window.api.closeVoteDisplay()
+        window.api
+          .closeVoteDisplay()
+          .catch((error: unknown) => reportError('Could not close the audience display', error))
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -58,13 +64,12 @@ function App(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    // A note's onBlur (in Notes.tsx) already covers "edit a note, then focus something else" --
-    // this covers the one gap that leaves: editing a note and closing the app before anything
-    // else gets focused. Flushing both decks unconditionally is a cheap no-op when nothing
-    // changed (an ad hoc queue with no loadedPlaylistName is skipped inside flushQueueNotes).
+    // A note is saved shortly after the last keystroke and when its field loses focus (see
+    // playlistController). This covers what is left: typing a note and closing the window
+    // straight away. The main process holds its exit until the writes this triggers are done
+    // (see the will-quit handler in src/main/index.ts).
     const handleBeforeUnload = (): void => {
-      void flushQueueNotes(1)
-      void flushQueueNotes(2)
+      void flushPendingNoteSaves()
     }
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
@@ -127,6 +132,7 @@ function App(): React.JSX.Element {
         </div>
       </div>
       <FallbackWarning />
+      <Notices />
     </div>
   )
 }
