@@ -1,6 +1,6 @@
 import { test, expect, _electron as electron } from '@playwright/test'
-import type { ElectronApplication, Page } from 'playwright'
-import { mkdtemp, rm } from 'fs/promises'
+import type { ElectronApplication, Locator, Page } from 'playwright'
+import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { INITIAL_DECK_MODE, padIdsForDeckMode } from '../src/shared/types/deckMode'
@@ -30,6 +30,55 @@ let userDataDir: string
 const captured: string[] = []
 
 const pageErrors = (): string[] => captured.filter((entry) => entry.startsWith('[pageerror]'))
+
+// Some things a test cannot judge by itself: what a drop target looks like while something
+// hovers it, for one. Run with BBF_E2E_SHOTS set to a folder and a screenshot of each such
+// state is kept there, to be looked at. Without it nothing is written.
+const shotsDir = process.env.BBF_E2E_SHOTS
+const shot = async (name: string): Promise<void> => {
+  if (!shotsDir) return
+  await mkdir(shotsDir, { recursive: true })
+  await page.screenshot({ path: join(shotsDir, `${name}.png`) })
+}
+
+// Drag and drop is driven by its events, not by moving a real pointer: what is under test is
+// what the app does with a drag, and the gesture itself is the browser's. One real
+// DataTransfer is carried from dragstart to drop, so what a target reads is what the app's own
+// dragstart wrote.
+const newDrag = (): ReturnType<Page['evaluateHandle']> =>
+  page.evaluateHandle(() => new DataTransfer())
+
+/** Where the pointer is when it is in the top or the bottom half of an element. */
+const pointerOver = async (
+  target: Locator,
+  half: 'top' | 'bottom'
+): Promise<{ clientX: number; clientY: number }> => {
+  const box = (await target.boundingBox())!
+  return {
+    clientX: box.x + box.width / 2,
+    clientY: box.y + box.height * (half === 'top' ? 0.25 : 0.75)
+  }
+}
+
+/** A short, valid, silent WAV file: 16-bit mono PCM. */
+function silentWav(seconds: number): Buffer {
+  const sampleRate = 8000
+  const data = Buffer.alloc(Math.round(sampleRate * seconds) * 2)
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + data.length, 4)
+  header.write('WAVEfmt ', 8)
+  header.writeUInt32LE(16, 16) // size of the format block
+  header.writeUInt16LE(1, 20) // PCM
+  header.writeUInt16LE(1, 22) // one channel
+  header.writeUInt32LE(sampleRate, 24)
+  header.writeUInt32LE(sampleRate * 2, 28) // bytes per second
+  header.writeUInt16LE(2, 32) // bytes per frame
+  header.writeUInt16LE(16, 34) // bits per sample
+  header.write('data', 36)
+  header.writeUInt32LE(data.length, 40)
+  return Buffer.concat([header, data])
+}
 
 test.beforeAll(async () => {
   userDataDir = await mkdtemp(join(tmpdir(), 'bbf-e2e-'))
@@ -374,12 +423,11 @@ test('a track moved by hand changes the deck only: the saved playlist keeps its 
   const deckA = page.getByTestId('queue-drop-zone').first()
   const packageJson = join(__dirname, '..', 'package.json')
 
-  // Row 0 dragged onto row 1. The gesture itself is the browser's; the two events it ends in
-  // are sent here with one real DataTransfer, so what the drop reads is what the row's own
-  // dragstart wrote.
-  const dataTransfer = await page.evaluateHandle(() => new DataTransfer())
+  // Row 0 dragged onto the bottom half of row 1: it lands below it.
+  const target = deckA.getByTestId('queue-track-row-1')
+  const dataTransfer = await newDrag()
   await deckA.getByTestId('queue-track-row-0').dispatchEvent('dragstart', { dataTransfer })
-  await deckA.getByTestId('queue-track-row-1').dispatchEvent('drop', { dataTransfer })
+  await target.dispatchEvent('drop', { dataTransfer, ...(await pointerOver(target, 'bottom')) })
 
   await expect(deckA.getByTestId('queue-track-row-0')).toContainText('package')
   await expect(deckA.getByTestId('queue-bound-playlist')).toHaveText(
@@ -485,6 +533,101 @@ test('a playlist deleted while loaded in a deck does not come back', async () =>
   await page.waitForTimeout(1500)
 
   expect(await page.evaluate(() => window.api.listPlaylists())).toEqual([PLAYLIST])
+  expect(pageErrors()).toEqual([])
+})
+
+// --- Dragging tracks: onto the other deck, onto a pad ----------------------------------------------
+
+test('a track dragged from deck A onto deck B is copied there, where it is dropped, with its note', async () => {
+  const deckA = page.getByTestId('queue-drop-zone').first()
+  const deckB = page.getByTestId('queue-drop-zone').nth(1)
+  const notes = page.getByRole('textbox', { name: /track notes/i })
+  const rows = (deck: Locator): Locator => deck.getByTestId(/^queue-track-row-\d+$/)
+
+  // Deck A holds one track, with the note typed in the test above. Deck B is empty.
+  await expect(rows(deckA)).toHaveCount(1)
+  await expect(rows(deckB)).toHaveCount(0)
+
+  const dataTransfer = await newDrag()
+  await rows(deckA).first().dispatchEvent('dragstart', { dataTransfer })
+
+  // While it hovers, deck B says it would take it.
+  await deckB.dispatchEvent('dragover', { dataTransfer })
+  await expect(deckB).toHaveAttribute('data-drop-target', 'true')
+  await shot('track-hovering-empty-deck')
+  await deckB.dispatchEvent('drop', { dataTransfer })
+
+  await expect(deckB).toHaveAttribute('data-drop-target', 'false')
+  await expect(rows(deckB)).toHaveCount(1)
+  await expect(rows(deckB).first()).toContainText('package')
+  // A copy: deck A still has its track.
+  await expect(rows(deckA)).toHaveCount(1)
+  // The note came along, and from now on it is the copy's own.
+  await rows(deckB).first().click()
+  await expect(notes).toHaveValue('typed after the delete')
+  await notes.fill('first copy')
+
+  // A second copy, dropped on the top half of the row that is there: it lands above it.
+  const target = rows(deckB).first()
+  const above = await pointerOver(target, 'top')
+  await target.dispatchEvent('dragover', { dataTransfer, ...above })
+  await expect(target).toHaveAttribute('data-drop-line', 'above')
+  await shot('track-hovering-a-row')
+  await target.dispatchEvent('drop', { dataTransfer, ...above })
+
+  await expect(rows(deckB)).toHaveCount(2)
+  await rows(deckB).nth(0).click()
+  await expect(notes).toHaveValue('typed after the delete')
+  await rows(deckB).nth(1).click()
+  await expect(notes).toHaveValue('first copy')
+  await expect(rows(deckA)).toHaveCount(1)
+  expect(pageErrors()).toEqual([])
+})
+
+test('a track dragged from a queue onto a pad becomes its sample', async () => {
+  // A real audio file this time: a pad decodes what it is given.
+  const tone = join(userDataDir, 'e2e tone.wav')
+  await writeFile(tone, silentWav(0.2))
+  await app.evaluate(
+    async ({ dialog }, filePaths) => {
+      dialog.showOpenDialog = (async () => ({
+        canceled: false,
+        filePaths
+      })) as typeof dialog.showOpenDialog
+    },
+    [tone]
+  )
+
+  const deckA = page.getByTestId('queue-drop-zone').first()
+  await deckA.getByRole('button', { name: /add track/i }).click()
+  const row = deckA.getByTestId('queue-track-row-1')
+  await expect(row).toContainText('e2e tone')
+
+  const [firstPad, secondPad] = padIdsForDeckMode(1, INITIAL_DECK_MODE)
+  const pad = page.getByTestId(`pad-${firstPad}`)
+  const dataTransfer = await newDrag()
+  await row.dispatchEvent('dragstart', { dataTransfer })
+  await pad.dispatchEvent('dragover', { dataTransfer })
+  await expect(pad).toHaveAttribute('data-drop-target', 'true')
+  await shot('track-hovering-a-pad')
+  await pad.dispatchEvent('drop', { dataTransfer })
+
+  await expect(pad.locator('.pad-sample-name')).toHaveText('e2e tone')
+  await expect(pad).toHaveAttribute('data-drop-target', 'false')
+  // A copy here too: the queue keeps its track.
+  await expect(row).toContainText('e2e tone')
+
+  // Dragged text is not a file, whatever it says: a pad does not offer to take it.
+  const text = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer()
+    transfer.setData('text/plain', '/music/looks-like-a-file.wav')
+    return transfer
+  })
+  const otherPad = page.getByTestId(`pad-${secondPad}`)
+  await otherPad.dispatchEvent('dragover', { dataTransfer: text })
+  await expect(otherPad).toHaveAttribute('data-drop-target', 'false')
+  await deckA.dispatchEvent('dragover', { dataTransfer: text })
+  await expect(deckA).toHaveAttribute('data-drop-target', 'false')
   expect(pageErrors()).toEqual([])
 })
 

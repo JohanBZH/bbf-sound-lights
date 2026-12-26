@@ -19,14 +19,33 @@ const readFileBytes = vi.fn((filePath: string) =>
     : Promise.resolve(new ArrayBuffer(4))
 )
 const decodeAudioData = vi.fn(() => Promise.resolve({ duration: 1 } as AudioBuffer))
+const decoded = (seconds: number): AudioBuffer =>
+  ({ duration: seconds, sampleRate: 48000, numberOfChannels: 2 }) as AudioBuffer
+
+// What the main process reads from file headers: a length for the files listed here, nothing
+// for the others (a file it cannot parse is simply absent from its answer).
+const headerDurations = new Map<string, number>()
+const getTrackDurations = vi.fn((filePaths: string[]) =>
+  Promise.resolve(
+    Object.fromEntries(
+      filePaths
+        .filter((filePath) => headerDurations.has(filePath))
+        .map((filePath) => [filePath, headerDurations.get(filePath)!])
+    )
+  )
+)
 
 vi.stubGlobal(
   'AudioContext',
   class {
+    sampleRate = 48000
     decodeAudioData = decodeAudioData
   }
 )
-Object.defineProperty(window, 'api', { configurable: true, value: { readFileBytes } })
+Object.defineProperty(window, 'api', {
+  configurable: true,
+  value: { readFileBytes, getTrackDurations }
+})
 
 function presetWith(files: Partial<Record<string, string>>): Preset {
   return {
@@ -44,10 +63,13 @@ function presetWith(files: Partial<Record<string, string>>): Preset {
 
 beforeEach(async () => {
   unreadable.clear()
+  headerDurations.clear()
   await applyPreset(presetWith({})) // every pad unassigned
   retainSamples([])
+  useAppStore.setState({ trackDurations: {}, notices: [] })
   readFileBytes.mockClear()
   decodeAudioData.mockClear()
+  getTrackDurations.mockClear()
 })
 
 describe('assignSampleToPad', () => {
@@ -114,6 +136,98 @@ describe('assignSampleToPad', () => {
 
     expect(getCachedSample('/music/kick.wav')).toBeDefined()
     expect(getCachedSample('/music/snare.wav')).toBeDefined()
+  })
+})
+
+// A pad keeps its whole sound decoded in memory: about 22 MB per minute of stereo audio,
+// whatever the file weighs on disk. See audio/padSampleLimits.ts.
+describe('assignSampleToPad and the length of the sound', () => {
+  const notices = (): { kind: string; message: string; count: number }[] =>
+    useAppStore.getState().notices
+
+  it('refuses a file over the limit before reading a single byte of it', async () => {
+    await assignSampleToPad('deck1-loop-in', '/music/kick.wav')
+    headerDurations.set('/music/three-hour-mix.mp3', 3 * 3600 + 2 * 60)
+    readFileBytes.mockClear()
+
+    await expect(assignSampleToPad('deck1-loop-in', '/music/three-hour-mix.mp3')).rejects.toThrow(
+      /3 h 02 min long.*about 3\.9 GB.*at most 10:00.*playlist/
+    )
+
+    expect(readFileBytes).not.toHaveBeenCalled()
+    expect(decodeAudioData).toHaveBeenCalledTimes(1) // the kick, not the mix
+    // The pad keeps what it had, still playable.
+    expect(useAppStore.getState().pads['deck1-loop-in'].filePath).toBe('/music/kick.wav')
+    expect(getCachedSample('/music/kick.wav')).toBeDefined()
+  })
+
+  it('goes by the length the store already knows, without asking the main process', async () => {
+    useAppStore.setState({ trackDurations: { '/music/long-set.flac': 45 * 60 } })
+
+    await expect(assignSampleToPad('deck1-loop-in', '/music/long-set.flac')).rejects.toThrow(
+      /45:00 long/
+    )
+
+    expect(getTrackDurations).not.toHaveBeenCalled()
+    expect(readFileBytes).not.toHaveBeenCalled()
+  })
+
+  it('accepts a file exactly at the limit', async () => {
+    headerDurations.set('/music/ten-minutes.wav', 600)
+    decodeAudioData.mockResolvedValueOnce(decoded(600))
+
+    await assignSampleToPad('deck1-loop-in', '/music/ten-minutes.wav')
+
+    expect(useAppStore.getState().pads['deck1-loop-in'].filePath).toBe('/music/ten-minutes.wav')
+  })
+
+  it('loads a sound of a few minutes and says what it costs in memory', async () => {
+    headerDurations.set('/music/song.mp3', 240)
+    decodeAudioData.mockResolvedValueOnce(decoded(240))
+
+    await assignSampleToPad('deck1-loop-in', '/music/song.mp3')
+
+    expect(useAppStore.getState().pads['deck1-loop-in'].filePath).toBe('/music/song.mp3')
+    expect(notices()).toHaveLength(1)
+    expect(notices()[0]).toMatchObject({
+      kind: 'warning',
+      message: '"song" is 4:00 long: on a pad it takes about 88 MB of memory.'
+    })
+  })
+
+  it('says nothing for a sound of a minute or less', async () => {
+    decodeAudioData.mockResolvedValueOnce(decoded(60))
+
+    await assignSampleToPad('deck1-loop-in', '/music/jingle.wav')
+
+    expect(notices()).toEqual([])
+  })
+
+  // Not knowing the length is not a reason to refuse a file: most of them are short.
+  it('loads a file whose length cannot be read from its headers', async () => {
+    getTrackDurations.mockRejectedValueOnce(new Error('IPC failed'))
+
+    await assignSampleToPad('deck1-loop-in', '/music/odd-header.ogg')
+    await assignSampleToPad('deck2-loop-in', '/music/no-header.wav')
+
+    expect(useAppStore.getState().pads['deck1-loop-in'].filePath).toBe('/music/odd-header.ogg')
+    expect(useAppStore.getState().pads['deck2-loop-in'].filePath).toBe('/music/no-header.wav')
+  })
+
+  // The same file on a second pad is the same buffer: no more memory, so no second warning,
+  // and nothing to look up.
+  it('puts a file another pad already holds on a second pad without checking or warning again', async () => {
+    headerDurations.set('/music/song.mp3', 240)
+    decodeAudioData.mockResolvedValueOnce(decoded(240))
+    await assignSampleToPad('deck1-loop-in', '/music/song.mp3')
+    getTrackDurations.mockClear()
+
+    await assignSampleToPad('deck2-loop-in', '/music/song.mp3')
+
+    expect(useAppStore.getState().pads['deck2-loop-in'].filePath).toBe('/music/song.mp3')
+    expect(getTrackDurations).not.toHaveBeenCalled()
+    expect(notices()).toHaveLength(1)
+    expect(notices()[0].count).toBe(1)
   })
 })
 

@@ -191,6 +191,11 @@ export interface AppState extends SoundcheckSlice, NoticesSlice {
     loadedPlaylistName?: string
   ) => void
   addQueueTrack: (channel: Channel, filePath: string) => void
+  // Copies a track of one deck into the other deck's queue, at index `toIndex` or at the end.
+  // The copy is a new entry (its own id) that starts with the same note. Like any added
+  // track it is not in the receiving deck's saved playlist until Save. The source deck is
+  // not touched.
+  copyQueueTrack: (from: Channel, trackId: string, to: Channel, toIndex?: number) => void
   removeQueueTrack: (channel: Channel, index: number) => void
   sortQueueTracks: (channel: Channel, order: QueueSortOrder) => void
   setQueueFocus: (channel: Channel, index: number | null) => void
@@ -377,6 +382,34 @@ export const useAppStore = create<AppState>()((set) => ({
       const queue = state[queueKey(channel)]
       return {
         [queueKey(channel)]: { ...queue, tracks: [...queue.tracks, { id: newId(), filePath }] }
+      }
+    }),
+  copyQueueTrack: (from, trackId, to, toIndex) =>
+    set((state) => {
+      if (from === to) return {}
+      const source = state[queueKey(from)].tracks.find((track) => track.id === trackId)
+      if (!source) return {}
+
+      const queue = state[queueKey(to)]
+      const end = queue.tracks.length
+      const index =
+        toIndex === undefined || !Number.isFinite(toIndex)
+          ? end
+          : Math.min(Math.max(Math.trunc(toIndex), 0), end)
+      const copy: PlaylistQueueTrack = { ...source, id: newId() }
+      const tracks = [...queue.tracks.slice(0, index), copy, ...queue.tracks.slice(index)]
+
+      // The mirror image of removeQueueTrack: whatever sat at or after the new entry moved
+      // down by one, and focus and playback have to keep pointing at the same tracks.
+      const adjust = (i: number | null): number | null => (i !== null && i >= index ? i + 1 : i)
+
+      return {
+        [queueKey(to)]: {
+          ...queue,
+          tracks,
+          focusIndex: adjust(queue.focusIndex),
+          playingIndex: adjust(queue.playingIndex)
+        }
       }
     }),
   removeQueueTrack: (channel, index) =>

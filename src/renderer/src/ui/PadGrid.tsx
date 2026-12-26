@@ -9,6 +9,7 @@ import { deckAccent } from '../lib/deckAccent'
 import { cn } from '../lib/utils'
 import { reportError } from '../lib/reportError'
 import { trackName } from '../lib/trackName'
+import { dragKinds, readAudioPathDrag } from '../lib/trackDrag'
 import panelBg from '../assets/panel-bg.jpg'
 import { Zap, ToggleLeft, Repeat } from 'lucide-react'
 import './PadGrid.css'
@@ -57,17 +58,35 @@ function Pad({ padId, label, borderColorClass, className }: PadProps): React.JSX
   const setGainTrim = useAppStore((state) => state.setGainTrim)
   const [isEditing, setIsEditing] = useState(false)
   const [draftName, setDraftName] = useState('')
+  const [isDropTarget, setIsDropTarget] = useState(false)
 
   const channel = getPadChannel(padId)
   const accent = deckAccent(channel)
   const knobArcColor = channel === 1 ? 'var(--color-primary)' : 'var(--color-tertiary)'
 
+  // A pad takes one audio file: dragged in from the OS, or a track dragged from a queue (see
+  // lib/trackDrag.ts). Calling preventDefault() is what accepts a drag; anything else is left
+  // alone, so the browser shows the "not allowed" cursor and never delivers the drop.
   const handleDragOver = (event: React.DragEvent<HTMLDivElement>): void => {
+    const kinds = dragKinds(event.dataTransfer)
+    if (!kinds.osFiles && !kinds.audioPath) return
     event.preventDefault()
+    // A copy in both cases: the queue the track comes from keeps it.
+    event.dataTransfer.dropEffect = 'copy'
+    setIsDropTarget(true)
   }
 
-  // A file that cannot be read or decoded leaves the pad as it was (see assignSampleToPad);
-  // the operator is told which file and why, instead of the drop silently doing nothing.
+  // dragleave also fires each time the pointer goes from the pad onto one of its own children
+  // (the label, the knob): only leaving the pad altogether ends the hover.
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>): void => {
+    const goingTo = event.relatedTarget
+    if (goingTo instanceof Node && event.currentTarget.contains(goingTo)) return
+    setIsDropTarget(false)
+  }
+
+  // A file that is too long, or cannot be read or decoded, leaves the pad as it was (see
+  // assignSampleToPad); the operator is told which file and why, instead of the drop silently
+  // doing nothing.
   const assign = (filePath: string): Promise<void> =>
     assignSampleToPad(padId, filePath).catch((error: unknown) =>
       reportError(`Could not load "${trackName(filePath)}" on pad ${label}`, error)
@@ -75,6 +94,7 @@ function Pad({ padId, label, borderColorClass, className }: PadProps): React.JSX
 
   const handleDrop = (event: React.DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
+    setIsDropTarget(false)
     // A pad holds exactly one sample, so if multiple files are dropped at once (unlike a
     // playlist queue, which accepts a whole batch), only the first is used.
     const droppedFile = event.dataTransfer.files?.[0]
@@ -86,7 +106,7 @@ function Pad({ padId, label, borderColorClass, className }: PadProps): React.JSX
       return
     }
 
-    const filePath = event.dataTransfer.getData('text/plain')
+    const filePath = readAudioPathDrag(event.dataTransfer)
     if (filePath) {
       void assign(filePath)
     }
@@ -128,10 +148,12 @@ function Pad({ padId, label, borderColorClass, className }: PadProps): React.JSX
 
   return (
     <div
-      className={cn('pad', borderColorClass, className)}
+      className={cn('pad', borderColorClass, isDropTarget && 'pad-drop-target', className)}
       data-testid={`pad-${padId}`}
+      data-drop-target={isDropTarget}
       onClick={() => void handleClick()}
       onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       <div className="pad-header">

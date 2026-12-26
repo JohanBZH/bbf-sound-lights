@@ -315,6 +315,109 @@ describe('nextQueueSortOrder', () => {
   })
 })
 
+// A track dragged from one deck onto the other is copied: the deck it comes from keeps it.
+describe('copyQueueTrack', () => {
+  const other = [
+    { id: 'x', filePath: '/music/x.mp3' },
+    { id: 'y', filePath: '/music/y.mp3' },
+    { id: 'z', filePath: '/music/z.mp3' }
+  ]
+  const files = (queue: PlaylistQueueState): string[] =>
+    queue.tracks.map((track) => track.filePath.slice(7, -4))
+
+  it('adds the track to the other deck as a new entry and leaves the source deck alone', () => {
+    state().loadQueueTracks(1, saved, 'set')
+    state().loadQueueTracks(2, other)
+    const sourceTracks = state().queue1.tracks
+
+    state().copyQueueTrack(1, 'b', 2)
+
+    expect(files(state().queue2)).toEqual(['x', 'y', 'z', 'b'])
+    const copy = state().queue2.tracks[3]
+    // Its own id: it is another entry, which may end up in another playlist.
+    expect(copy.id).not.toBe('b')
+    expect(copy.id.length).toBeGreaterThan(0)
+    expect(state().queue1.tracks).toBe(sourceTracks)
+    expect(queueHasUnsavedChanges(state().queue1)).toBe(false)
+  })
+
+  it('takes the note along as a starting value, then the two notes live apart', () => {
+    state().loadQueueTracks(1, saved, 'set')
+    state().loadQueueTracks(2, other)
+
+    state().copyQueueTrack(1, 'b', 2)
+    expect(state().queue2.tracks[3].note).toBe('opener')
+
+    state().setTrackNote(2, 3, 'second set')
+    expect(state().queue1.tracks[1].note).toBe('opener')
+    expect(state().queue2.tracks[3].note).toBe('second set')
+  })
+
+  it('inserts at the index given, from the very start to the very end', () => {
+    state().loadQueueTracks(1, saved)
+    state().loadQueueTracks(2, other)
+
+    state().copyQueueTrack(1, 'a', 2, 0)
+    expect(files(state().queue2)).toEqual(['a', 'x', 'y', 'z'])
+
+    state().copyQueueTrack(1, 'b', 2, 2)
+    expect(files(state().queue2)).toEqual(['a', 'x', 'b', 'y', 'z'])
+
+    state().copyQueueTrack(1, 'c', 2, 5)
+    expect(files(state().queue2)).toEqual(['a', 'x', 'b', 'y', 'z', 'c'])
+  })
+
+  it('keeps an index that makes no sense inside the list', () => {
+    state().loadQueueTracks(1, saved)
+    state().loadQueueTracks(2, other)
+
+    state().copyQueueTrack(1, 'a', 2, 99)
+    state().copyQueueTrack(1, 'b', 2, -3)
+    state().copyQueueTrack(1, 'c', 2, Number.NaN)
+
+    expect(files(state().queue2)).toEqual(['b', 'x', 'y', 'z', 'a', 'c'])
+  })
+
+  it('keeps focus and playback on the same tracks when the copy lands above them', () => {
+    state().loadQueueTracks(1, saved)
+    state().loadQueueTracks(2, other)
+    state().playQueueTrackAt(2, 1) // y
+    state().setQueueFocus(2, 2) // z
+
+    state().copyQueueTrack(1, 'a', 2, 1) // x a y z
+
+    expect(state().queue2.playingIndex).toBe(2)
+    expect(state().queue2.focusIndex).toBe(3)
+    expect(state().queue2.playing).toBe(true)
+
+    state().copyQueueTrack(1, 'b', 2, 4) // after everything: nothing above it moves
+    expect(state().queue2.playingIndex).toBe(2)
+    expect(state().queue2.focusIndex).toBe(3)
+  })
+
+  it('is an unsaved change for a deck bound to a playlist, like any added track', () => {
+    state().loadQueueTracks(1, other)
+    state().loadQueueTracks(2, saved, 'set')
+
+    state().copyQueueTrack(1, 'x', 2, 1)
+
+    expect(queueTracksDifferFromSaved(state().queue2)).toBe(true)
+    // The tracks the playlist holds are still in its order: only the addition is new.
+    expect(queueOrderDiffersFromSaved(state().queue2)).toBe(false)
+  })
+
+  it('does nothing for a track the source deck does not hold, or within one deck', () => {
+    state().loadQueueTracks(1, saved)
+    state().loadQueueTracks(2, other)
+    const before = state().queue2
+
+    state().copyQueueTrack(1, 'gone', 2)
+    state().copyQueueTrack(2, 'x', 2)
+
+    expect(state().queue2).toBe(before)
+  })
+})
+
 describe('setTrackNote across decks', () => {
   it('updates the same entry in the other deck when both hold the same playlist', () => {
     state().loadQueueTracks(1, saved, 'set')

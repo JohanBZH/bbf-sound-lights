@@ -28,7 +28,13 @@ import {
 import { seek } from '../audio/trackPlayer'
 import { saveQueueAsPlaylist } from '../playlist/playlistController'
 import { reportError } from '../lib/reportError'
-import { readQueueTrackDrag, writeQueueTrackDrag } from '../lib/trackDrag'
+import {
+  dragKinds,
+  readQueueTrackDrag,
+  writeQueueTrackDrag,
+  type QueueTrackDrag
+} from '../lib/trackDrag'
+import { indexAfterMove, insertionIndex } from '../lib/dropPosition'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
 import { deckAccent } from '../lib/deckAccent'
@@ -117,6 +123,24 @@ const SORT_BUTTON: Record<QueueSortOrder, { label: string; Icon: typeof ArrowDow
   saved: { label: 'Back to the saved order', Icon: ListRestart }
 }
 
+// What a deck shows while something it would accept is dragged over it: a ring around the
+// panel, and a line in the gap where the drop would land (see lib/dropPosition.ts). Written
+// out per deck because Tailwind only generates classes it finds spelled in full. The line is
+// an inset shadow on the row's cells: unlike a border it takes no room, so the rows do not
+// shift under the pointer while it is drawn.
+const DROP_FEEDBACK: Record<Channel, { panel: string; lineAbove: string; lineBelow: string }> = {
+  1: {
+    panel: 'ring-2 ring-inset ring-primary/70',
+    lineAbove: '[&>td]:shadow-[inset_0_2px_0_0_var(--color-primary)]',
+    lineBelow: '[&>td]:shadow-[inset_0_-2px_0_0_var(--color-primary)]'
+  },
+  2: {
+    panel: 'ring-2 ring-inset ring-tertiary/70',
+    lineAbove: '[&>td]:shadow-[inset_0_2px_0_0_var(--color-tertiary)]',
+    lineBelow: '[&>td]:shadow-[inset_0_-2px_0_0_var(--color-tertiary)]'
+  }
+}
+
 export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JSX.Element {
   const queue = useAppStore((state) => (channel === 1 ? state.queue1 : state.queue2))
   const trackDurations = useAppStore((state) => state.trackDurations)
@@ -128,6 +152,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const reorderQueueTrack = useAppStore((state) => state.reorderQueueTrack)
   const sortQueueTracks = useAppStore((state) => state.sortQueueTracks)
   const addQueueTrack = useAppStore((state) => state.addQueueTrack)
+  const copyQueueTrack = useAppStore((state) => state.copyQueueTrack)
   const loadQueueTracks = useAppStore((state) => state.loadQueueTracks)
   const playQueueTrackAt = useAppStore((state) => state.playQueueTrackAt)
   const skipQueueTrack = useAppStore((state) => state.skipQueueTrack)
@@ -135,6 +160,9 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const [dialogOpen, setDialogOpen] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [overwriteName, setOverwriteName] = useState<string | null>(null)
+  // The gap a hovering drag would drop into (an index, `tracks.length` being the end), or
+  // null while nothing acceptable is over this deck.
+  const [dropAt, setDropAt] = useState<number | null>(null)
   const rowRefs = useRef<(HTMLTableRowElement | null)[]>([])
 
   // Keeps actual DOM focus following the store's focusIndex, whichever action moved it
@@ -199,8 +227,49 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const nextSort = nextQueueSortOrder(queue)
   const sortButton = SORT_BUTTON[nextSort]
 
+  // --- Drag and drop ---------------------------------------------------------------------------
+  //
+  // This deck accepts two kinds of drag: files from the operating system (added at the end)
+  // and queue rows (see lib/trackDrag.ts). A row of this same deck is moved; a row of the
+  // other deck is copied, so the other deck keeps its track. A drag is accepted by calling
+  // preventDefault() on dragover. Anything else is left alone, which is what makes the
+  // browser show the "not allowed" cursor and never deliver the drop.
+
+  const acceptDrag = (event: React.DragEvent, insertAt: number): boolean => {
+    const kinds = dragKinds(event.dataTransfer)
+    if (!kinds.osFiles && kinds.queueTrackFrom === null) return false
+    event.preventDefault()
+    event.dataTransfer.dropEffect = kinds.queueTrackFrom === channel ? 'move' : 'copy'
+    // dragover fires many times a second for as long as the pointer is there.
+    setDropAt((current) => (current === insertAt ? current : insertAt))
+    return true
+  }
+
+  const dropQueueTrack = (drag: QueueTrackDrag, insertAt: number): void => {
+    if (drag.channel !== channel) {
+      copyQueueTrack(drag.channel, drag.trackId, channel, insertAt)
+      return
+    }
+    const fromIndex = queue.tracks.findIndex((track) => track.id === drag.trackId)
+    if (fromIndex !== -1) reorderQueueTrack(channel, fromIndex, indexAfterMove(fromIndex, insertAt))
+  }
+
+  // Over the panel but not over a row (or with files, which a row does not place): the end.
+  const handleDragOver = (event: React.DragEvent<HTMLDivElement>): void => {
+    acceptDrag(event, queue.tracks.length)
+  }
+
+  // dragleave also fires each time the pointer goes from the panel onto one of its own
+  // children: only leaving the panel altogether ends the hover.
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>): void => {
+    const goingTo = event.relatedTarget
+    if (goingTo instanceof Node && event.currentTarget.contains(goingTo)) return
+    setDropAt(null)
+  }
+
   const handleDrop = (event: React.DragEvent<HTMLDivElement>): void => {
     event.preventDefault()
+    setDropAt(null)
     // Unlike a single pad (one sample), a queue accepts a whole batch dropped at once --
     // that's the main point of OS drag-and-drop here (build a queue, then save it as a
     // playlist).
@@ -214,12 +283,8 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
       return
     }
 
-    // Also accept an in-app drag that carries a file path as 'text/plain', the same convention
-    // as dropping onto a Pad.
-    const filePath = event.dataTransfer.getData('text/plain')
-    if (filePath) {
-      addQueueTrack(channel, filePath)
-    }
+    const drag = readQueueTrackDrag(event.dataTransfer)
+    if (drag !== null) dropQueueTrack(drag, queue.tracks.length)
   }
 
   // Keeping the name the queue is bound to replaces that playlist; any other name creates a
@@ -247,12 +312,18 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
     outlineClass: accentOutlineClass,
     buttonClass: accentButtonClass
   } = deckAccent(channel)
+  const dropFeedback = DROP_FEEDBACK[channel]
 
   return (
     <div
-      className="playlist-panel relative h-full w-full overflow-hidden rounded-lg border border-white/10 bg-background-soft text-text"
+      className={cn(
+        'playlist-panel relative h-full w-full overflow-hidden rounded-lg border border-white/10 bg-background-soft text-text',
+        dropAt !== null && dropFeedback.panel
+      )}
       data-testid="queue-drop-zone"
-      onDragOver={(event) => event.preventDefault()}
+      data-drop-target={dropAt !== null}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       {/* Decorative only -- very low opacity so it never competes with the track list's
@@ -326,6 +397,13 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                 const isPlaying = queue.playingIndex === index
                 const isUpNext = !isPlaying && index === upNextIndex
                 const error = trackErrors[track.filePath]
+                // The gap above this row, or for the last row also the one after it.
+                const dropLine =
+                  dropAt === index
+                    ? 'above'
+                    : dropAt === queue.tracks.length && index === queue.tracks.length - 1
+                      ? 'below'
+                      : undefined
                 return (
                   <tr
                     key={track.id}
@@ -335,25 +413,37 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                     data-testid={`queue-track-row-${index}`}
                     data-focused={isFocused}
                     data-playing={isPlaying}
+                    data-drop-line={dropLine}
                     tabIndex={0}
                     draggable
                     onClick={() => setQueueFocus(channel, index)}
                     onDoubleClick={() => playQueueTrackAt(channel, index)}
                     onFocus={() => setQueueFocus(channel, index)}
                     onDragStart={(event) => {
-                      writeQueueTrackDrag(event.dataTransfer, { channel, trackId: track.id })
+                      writeQueueTrackDrag(
+                        event.dataTransfer,
+                        { channel, trackId: track.id },
+                        track.filePath
+                      )
                     }}
-                    onDragOver={(event) => event.preventDefault()}
+                    // A row places a dragged track: above it or below it, whichever half the
+                    // pointer is in. It does not place files from the OS, which are not
+                    // stopped here and so reach the panel's own handlers (added at the end).
+                    onDragOver={(event) => {
+                      if (dragKinds(event.dataTransfer).queueTrackFrom === null) return
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      if (acceptDrag(event, insertionIndex(index, event.clientY, rect))) {
+                        event.stopPropagation()
+                      }
+                    }}
                     onDrop={(event) => {
-                      event.preventDefault()
                       const drag = readQueueTrackDrag(event.dataTransfer)
-                      // Only a row of this same deck is a reorder. Anything else (OS files, a
-                      // file path as text, a row of the other deck) is not stopped here, so it
-                      // bubbles up to the container's own handleDrop.
-                      if (drag === null || drag.channel !== channel) return
+                      if (drag === null) return
+                      event.preventDefault()
                       event.stopPropagation()
-                      const fromIndex = queue.tracks.findIndex((item) => item.id === drag.trackId)
-                      if (fromIndex !== -1) reorderQueueTrack(channel, fromIndex, index)
+                      setDropAt(null)
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      dropQueueTrack(drag, insertionIndex(index, event.clientY, rect))
                     }}
                     onKeyDown={(event) => {
                       if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -374,7 +464,9 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                     className={cn(
                       'cursor-pointer rounded-md hover:bg-white/10',
                       isFocused && 'ring-1 ring-primary/50',
-                      isPlaying && 'bg-secondary/20 text-secondary'
+                      isPlaying && 'bg-secondary/20 text-secondary',
+                      dropLine === 'above' && dropFeedback.lineAbove,
+                      dropLine === 'below' && dropFeedback.lineBelow
                     )}
                   >
                     <td className="px-2 py-1.5">
