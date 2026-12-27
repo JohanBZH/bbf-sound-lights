@@ -85,7 +85,7 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	hash, known := voter(r)
 	if !known {
-		s.fail(w, r, store.ErrNotParticipant)
+		s.fail(w, r, errNotJoined)
 		return
 	}
 	st, err := s.store.StateFor(r.Context(), hash)
@@ -117,7 +117,7 @@ func (s *Server) handleVote(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, known := voter(r)
 	if !known {
-		s.fail(w, r, store.ErrNotParticipant)
+		s.fail(w, r, errNotJoined)
 		return
 	}
 

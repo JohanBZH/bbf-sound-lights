@@ -11,14 +11,22 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/hub"
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/store"
 )
 
 // Config is what the server needs from outside.
 type Config struct {
 	Store  *store.Store
+	Hub    *hub.Hub
 	Logger *slog.Logger
+
+	// Heartbeat is how often an idle event stream is written to, so that nothing between
+	// the service and the phone takes the silence for a dead connection. Zero means 20
+	// seconds; the tests use a few milliseconds.
+	Heartbeat time.Duration
 
 	// SecureCookies marks the cookies "HTTPS only". True in production; false on a laptop,
 	// where the pages are served over plain HTTP and the browser would drop such a cookie.
@@ -32,10 +40,12 @@ type Config struct {
 // Server holds what the handlers share. It is created once and never changes afterwards,
 // which is why many requests can use it at the same time without any lock.
 type Server struct {
-	store   *store.Store
-	log     *slog.Logger
-	secure  bool
-	contact string
+	store     *store.Store
+	hub       *hub.Hub
+	log       *slog.Logger
+	secure    bool
+	contact   string
+	heartbeat time.Duration
 
 	pages  map[string]*template.Template
 	assets string // the address prefix of the static files, with their version in it
@@ -62,6 +72,7 @@ func (s *Server) routes() []route {
 		// The interface described in api/openapi.yaml.
 		{"POST /api/join", s.handleJoin},
 		{"GET /api/state", s.handleState},
+		{"GET /api/events", s.handleEvents},
 		{"POST /api/vote", s.handleVote},
 		{"GET /healthz", s.handleHealth},
 	}
@@ -70,14 +81,19 @@ func (s *Server) routes() []route {
 // New builds the server. It fails only if the pages compiled into the program are broken,
 // which is better found at start than at the first visit.
 func New(cfg Config) (*Server, error) {
-	if cfg.Store == nil || cfg.Logger == nil {
-		return nil, fmt.Errorf("httpapi: Store and Logger are required")
+	if cfg.Store == nil || cfg.Hub == nil || cfg.Logger == nil {
+		return nil, fmt.Errorf("httpapi: Store, Hub and Logger are required")
 	}
 	s := &Server{
-		store:   cfg.Store,
-		log:     cfg.Logger,
-		secure:  cfg.SecureCookies,
-		contact: cfg.Contact,
+		store:     cfg.Store,
+		hub:       cfg.Hub,
+		log:       cfg.Logger,
+		secure:    cfg.SecureCookies,
+		contact:   cfg.Contact,
+		heartbeat: cfg.Heartbeat,
+	}
+	if s.heartbeat <= 0 {
+		s.heartbeat = 20 * time.Second
 	}
 	if err := s.loadPages(); err != nil {
 		return nil, err

@@ -5,13 +5,14 @@ info:
   version: 0.1.0
   summary: The interface between the vote service and its pages.
   description: |
-    Written by hand, before the code that implements it. Spectator routes only for now; the
-    event stream, the MC routes and the admin routes are added with the steps that build them.
+    Written by hand, before the code that implements it. Spectator routes only for now; the MC
+    routes and the admin routes are added with the steps that build them.
 
     Two rules hold for every route.
 
     A client never depends on having seen every change. It fetches the state, draws it, and
-    fetches it again when told (or, for now, every few seconds).
+    fetches it again when the event stream says so, or on a timer when the stream is not
+    available.
 
     A refusal is a JSON object with a stable `error` code. Pages choose their own sentence from
     the code; the `message` is for the person reading a log.
@@ -93,6 +94,47 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/State'
+        '401':
+          $ref: '#/components/responses/NotJoined'
+
+  /api/events:
+    get:
+      tags: [spectator]
+      operationId: listen
+      summary: Be told when the state changes.
+      description: |
+        A stream of server-sent events, read in a browser with `EventSource`. The response
+        stays open; the server writes to it when the room's public state changes.
+
+        One kind of event exists, `state`, whose data is `{"version": N}`. It carries no
+        content on purpose: on any event, the client calls `GET /api/state`. The first event
+        is sent at once with the present version, so a client that reconnects learns
+        immediately whether it missed something. Versions only go up on one stream.
+
+        A comment line (`: ping`) is written every 20 seconds to keep the connection alive
+        through networks that cut idle ones. The stream ends when the room closes.
+
+        The stream is an accelerator, not a dependency: a client must also ask for the state
+        on a timer, slowly while the stream works and faster while it does not.
+      security:
+        - voter: []
+      responses:
+        '200':
+          description: The stream. It does not end until the client leaves or the room closes.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                retry: 2000
+
+                event: state
+                data: {"version":4}
+
+                : ping
+
+                event: state
+                data: {"version":5}
         '401':
           $ref: '#/components/responses/NotJoined'
 

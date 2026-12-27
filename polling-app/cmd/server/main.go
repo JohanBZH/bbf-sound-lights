@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/httpapi"
+	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/hub"
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/store"
 )
 
@@ -69,6 +70,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 	return do(ctx, cfg, st, args, out)
 }
 
+// watchInterval is how often the hub looks at the database for a change. It is the longest a
+// phone can wait before being told, on top of the network.
+const watchInterval = 250 * time.Millisecond
+
 // serve runs the web service until the program is stopped.
 func serve(ctx context.Context, cfg config, st *store.Store, _ []string, out io.Writer) error {
 	// Logs are lines of JSON on the standard output: one event per line, with named fields.
@@ -76,8 +81,25 @@ func serve(ctx context.Context, cfg config, st *store.Store, _ []string, out io.
 	// be searched by field instead of by guessing at a text.
 	logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: cfg.logLevel}))
 
+	// The hub, and the goroutine that keeps it informed. "go" starts the call in a new
+	// goroutine and moves on at once; cancelling ctx is what ends it.
+	h := hub.New()
+	go h.Watch(ctx, watchInterval,
+		func(ctx context.Context) (hub.Event, error) {
+			room, version, open, err := st.Pulse(ctx)
+			return hub.Event{Room: room, Version: version, Open: open}, err
+		},
+		func(err error) {
+			if err != nil {
+				logger.Error("watching the database for changes", "error", err)
+			} else {
+				logger.Info("watching the database for changes: working again")
+			}
+		})
+
 	api, err := httpapi.New(httpapi.Config{
 		Store:         st,
+		Hub:           h,
 		Logger:        logger,
 		SecureCookies: cfg.publicURL.Scheme == "https",
 		Contact:       cfg.contact,
@@ -90,8 +112,8 @@ func serve(ctx context.Context, cfg config, st *store.Store, _ []string, out io.
 		Addr:    cfg.addr,
 		Handler: api,
 		// Without these, a client that sends its request one byte a minute, or never reads
-		// the answer, holds a connection for ever. The event stream of the next step will
-		// need an exception to the write limit.
+		// the answer, holds a connection for ever. The event stream is the one response
+		// that must outlive them; its handler lifts them for itself.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

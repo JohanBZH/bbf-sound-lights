@@ -4,12 +4,18 @@
 // and draws that. A phone that slept, a page that was reloaded and a phone that just arrived
 // all do the same thing: ask for the state, draw it.
 //
+// It learns that the state changed in two ways. The fast one is the event stream: one
+// connection kept open, on which the server writes a line when something changes. The sure one
+// is asking again on a timer. The stream only ever says "ask now"; it carries no content. So
+// when it is unavailable, nothing is lost but a couple of seconds.
+//
 // One rule above the others: the page never shows a choice as recorded before the server has
 // said so. A vote being sent, a vote recorded and a vote that failed look different.
 ;(() => {
   'use strict'
 
-  const POLL_MS = 3000 // how often the state is asked for
+  const POLL_MS = 3000 // how often the state is asked for while the stream is not working
+  const SAFETY_MS = 10000 // and while it is: a net under the stream, in case it stalls silently
   const TIMEOUT_MS = 8000 // a request with no answer after this long counts as lost
   const CLOSED_MS = 4000 // how long "Le vote est clos" stays before "La question arrive"
 
@@ -24,6 +30,10 @@
   let closedTimer = null
   let lastCode = ''
   let asking = false // a request for the state is on its way
+  let asked = 0 // when the state was last asked for
+  let askAgain = false // told of a change while a request was already on its way
+  let stream = null // the EventSource, while this browser is in a room
+  let live = false // the stream has delivered something since it was opened
   let votes = 0 // how many votes were acknowledged; see refresh
 
   // ---------- Talking to the server ----------
@@ -68,19 +78,30 @@
 
   async function refresh() {
     // One question to the server at a time: answers then arrive in the order they were asked.
-    if (asking) return
+    if (asking) {
+      // The answer on its way may have left the server before the change that brings us
+      // here. Remember to ask once more when it lands.
+      askAgain = true
+      return
+    }
     asking = true
+    asked = Date.now()
     const votesBefore = votes
     const answer = await reach('GET', '/api/state')
     asking = false
 
     setProblem(answer === null)
-    if (answer === null) return
-    // A vote was acknowledged while this answer was on its way: the answer may predate the
-    // vote and would show the choice as not recorded. Drop it; the next one is right.
-    if (votes !== votesBefore) return
-    if (answer.status === 401) leaveRoom()
-    else if (answer.ok) apply(answer.data)
+    if (answer !== null && votes === votesBefore) {
+      if (answer.status === 401) leaveRoom()
+      else if (answer.ok) apply(answer.data)
+    }
+    // (When a vote was acknowledged while the answer was on its way, the answer may predate
+    // the vote and would show the choice as not recorded: it is dropped.)
+
+    if (askAgain) {
+      askAgain = false
+      if (answer !== null) refresh()
+    }
   }
 
   // ---------- Drawing ----------
@@ -100,6 +121,7 @@
   function apply(next) {
     const previous = state && state.question
     state = next
+    listen()
 
     const gone = previous && (!next.question || next.question.id !== previous.id)
     if (gone) {
@@ -203,9 +225,37 @@
     render()
   }
 
+  // ---------- The event stream ----------
+
+  // listen opens the stream if it is not open. The browser sends the cookie with it, as with
+  // any request to this site.
+  function listen() {
+    if (stream || !window.EventSource) return
+    stream = new EventSource('/api/events')
+    stream.addEventListener('state', () => {
+      live = true
+      refresh()
+    })
+    stream.onerror = () => {
+      live = false
+      // After a network error the browser reconnects by itself, and readyState is
+      // CONNECTING. After a refusal from the server (the room closed, the service is
+      // restarting) it gives up, and readyState is CLOSED: drop the stream, the clock
+      // below asks for the state and opens a new one if this browser is still in a room.
+      if (stream && stream.readyState === EventSource.CLOSED) hangUp()
+    }
+  }
+
+  function hangUp() {
+    if (stream) stream.close()
+    stream = null
+    live = false
+  }
+
   // ---------- Joining and leaving ----------
 
   function leaveRoom() {
+    hangUp()
     state = null
     drawnQuestion = null
     sending = null
@@ -250,17 +300,22 @@
     if (failed !== null) vote(failed)
   })
 
-  // Ask again as soon as the phone wakes up or finds the network again, instead of waiting
-  // for the next turn of the clock.
+  // Ask at once when the phone wakes up or finds the network again, instead of waiting for
+  // the next turn of the clock.
   const awake = () => {
     if (!document.hidden && (state || screen === 'loading')) refresh()
   }
   document.addEventListener('visibilitychange', awake)
   window.addEventListener('online', awake)
 
-  // The clock. It only asks while this browser is in a room, or has not yet managed to find
-  // out whether it is. A page in the background asks nothing.
-  setInterval(awake, POLL_MS)
+  // The clock. It looks every second whether it is time to ask: often while the stream is
+  // not working, rarely while it is. It only asks while this browser is in a room, or has not
+  // yet managed to find out whether it is. A page in the background asks nothing.
+  setInterval(() => {
+    if (document.hidden || !(state || screen === 'loading')) return
+    if (state) listen() // reopens a stream that was dropped
+    if (Date.now() - asked >= (live ? SAFETY_MS : POLL_MS)) refresh()
+  }, 1000)
 
   // A QR code leads to /?code=123456: join at once, and take the code out of the address so
   // that a reload or a shared screenshot does not carry it.

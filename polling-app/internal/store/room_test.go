@@ -200,3 +200,57 @@ func TestCloseRoom(t *testing.T) {
 		t.Errorf("closing twice: error = %v, want ErrNoRoom", err)
 	}
 }
+
+// The hub only compares one pulse with the next. Every public change must therefore give a
+// pulse never seen before, including a room that closes and another that opens.
+func TestPulseNeverRepeats(t *testing.T) {
+	s := newStore(t)
+	ctx := t.Context()
+
+	type pulse struct {
+		room, version int64
+		open          bool
+	}
+	seen := map[pulse]string{}
+	// step records the pulse after an action and fails if it was seen before.
+	step := func(after string, wantOpen bool) pulse {
+		t.Helper()
+		room, version, open, err := s.Pulse(ctx)
+		if err != nil {
+			t.Fatalf("pulse %s: %v", after, err)
+		}
+		p := pulse{room, version, open}
+		if earlier, dup := seen[p]; dup {
+			t.Errorf("the pulse %s is %+v, the same as %s", after, p, earlier)
+		}
+		if open != wantOpen {
+			t.Errorf("%s: open = %v, want %v", after, open, wantOpen)
+		}
+		seen[p] = after
+		return p
+	}
+
+	if p := step("before any room", false); p != (pulse{}) {
+		t.Errorf("before any room: %+v, want zeros", p)
+	}
+	first := openRoom(t, s, 10)
+	step("after opening a room", true)
+	q := push(t, s, addQuestion(t, s, "Qui ?", "A", "B"))
+	step("after a push", true)
+	join(t, s, first, 1)
+	cast(t, s, q, 0)
+	if _, err := s.CloseQuestion(ctx, q.ID); err != nil {
+		t.Fatal(err)
+	}
+	step("after closing the question", true)
+	if err := s.CloseRoom(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	step("after closing the room", false)
+	second := openRoom(t, s, 10)
+	step("after opening a second room", true)
+	if err := s.CloseRoom(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	step("after closing the second room", false)
+}

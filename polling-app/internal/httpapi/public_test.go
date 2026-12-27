@@ -301,7 +301,7 @@ func TestTheLogHoldsNoCode(t *testing.T) {
 // because cookies and redirects are then handled as a browser would.
 func TestHandlerWithoutANetwork(t *testing.T) {
 	s := newService(t)
-	api, err := httpapi.New(httpapi.Config{Store: s.store, Logger: discard()})
+	api, err := httpapi.New(httpapi.Config{Store: s.store, Hub: s.hub, Logger: discard()})
 	if err != nil {
 		t.Fatal(err)
 	}

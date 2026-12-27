@@ -8,6 +8,9 @@ import (
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/store"
 )
 
+// errNotJoined is what a request without a usable cookie is refused with.
+var errNotJoined = store.ErrNotParticipant
+
 const (
 	voterCookie = "voter"
 	// Longer than any show, short enough that a phone is not followed from one month's

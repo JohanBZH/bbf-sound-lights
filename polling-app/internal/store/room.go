@@ -110,6 +110,24 @@ func (s *Store) CurrentRoom(ctx context.Context) (Room, error) {
 	return openRoom(ctx, s.db)
 }
 
+// Pulse says where the show stands with the smallest possible read: the id of the latest room,
+// the version of its public state, and whether it is open. Before the first room it returns
+// zeros. The hub calls it several times a second to notice changes, whoever made them.
+//
+// The answer never comes back to an earlier value: a new room has a higher id, and every
+// public change, closing the room included, raises the version. That matters to a caller that
+// only compares two answers. If "no room open" were always the same answer, a room opened and
+// closed between two looks would go unnoticed.
+func (s *Store) Pulse(ctx context.Context) (roomID, version int64, open bool, err error) {
+	err = s.db.QueryRowContext(ctx,
+		"SELECT id, state_version, status = 'open' FROM room ORDER BY id DESC LIMIT 1").
+		Scan(&roomID, &version, &open)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, false, nil
+	}
+	return roomID, version, open, err
+}
+
 // SetLimit changes the audience limit of the open room. Lowering it under the number of
 // browsers already in throws nobody out; it only stops newcomers (see vote.CheckJoin).
 func (s *Store) SetLimit(ctx context.Context, roomID int64, limit int) error {

@@ -882,15 +882,15 @@ of section 11.9.
 
 Questions only you can answer; none blocks the first steps of section 16:
 
-1. "12 digits": 12 characters of any kind, as I assumed?
+1. "12 digits": 12 characters of any kind, as I assumed? yes
 2. What does the home machine run (which Linux, which processor, how much memory), is Docker
-   already on it, and is it switched on all the time?
+   already on it, and is it switched on all the time? ubuntu 26 / docker already running
 3. Can the show computer have internet during a show, next to the N300? It decides whether the
-   desktop panel can be the main admin screen or stays a comfort.
+   desktop panel can be the main admin screen or stays a comfort. yes, always.
 4. Per-phone votes deleted when the room closes (W18): agreed, or keep them? Built as
-   "deleted" in the meantime.
+   "deleted" in the meantime. agreed
 5. What should the privacy page show as contact (a name, and a way to reach it)? It is one
-   line of configuration, `POLLING_CONTACT`; left empty, the page shows no contact paragraph.
+   line of configuration, `POLLING_CONTACT`; left empty, the page shows no contact paragraph. "See the MC after the show"
 
 ## 16. Order of work
 
