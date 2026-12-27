@@ -1,0 +1,289 @@
+openapi: 3.1.0
+
+info:
+  title: Secret vote
+  version: 0.1.0
+  summary: The interface between the vote service and its pages.
+  description: |
+    Written by hand, before the code that implements it. Spectator routes only for now; the
+    event stream, the MC routes and the admin routes are added with the steps that build them.
+
+    Two rules hold for every route.
+
+    A client never depends on having seen every change. It fetches the state, draws it, and
+    fetches it again when told (or, for now, every few seconds).
+
+    A refusal is a JSON object with a stable `error` code. Pages choose their own sentence from
+    the code; the `message` is for the person reading a log.
+
+servers:
+  - url: /
+    description: The service that serves this document.
+
+tags:
+  - name: spectator
+    description: What a phone in the audience uses. No account, a random cookie.
+  - name: operation
+    description: For the deployment script and the monitoring.
+
+paths:
+  /api/join:
+    post:
+      tags: [spectator]
+      operationId: join
+      summary: Enter the open room with its code.
+      # An empty list, written out: this route is open to anyone on purpose.
+      security: []
+      description: |
+        Sets the `voter` cookie on first success. A browser that already joined gets back in
+        with the same cookie, even when the room is full.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  description: The six digits shown by the admin. Spaces are ignored.
+                  examples: ['482913']
+      responses:
+        '200':
+          description: The browser is in the room. The body is the state to draw.
+          headers:
+            Set-Cookie:
+              description: The `voter` cookie, unreadable by scripts.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          description: No open room has this code (`wrong_code`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The room has reached its audience limit (`room_full`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/state:
+    get:
+      tags: [spectator]
+      operationId: getState
+      summary: What this browser must show now.
+      security:
+        - voter: []
+      responses:
+        '200':
+          description: The state of the room, as seen by this browser.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '401':
+          $ref: '#/components/responses/NotJoined'
+
+  /api/vote:
+    post:
+      tags: [spectator]
+      operationId: vote
+      summary: Record or change this browser's choice on the open question.
+      description: |
+        Safe to send again: the same vote twice counts once, and another choice replaces the
+        first while the question is open.
+      security:
+        - voter: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ballot'
+      responses:
+        '200':
+          description: The vote is on disk. The body repeats what was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ballot'
+        '400':
+          description: |
+            The request is not valid JSON (`bad_request`), or the question has no option at
+            this index (`no_option`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotJoined'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          description: No question has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The question is not open, typically a vote that arrives late (`not_open`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /healthz:
+    get:
+      tags: [operation]
+      operationId: health
+      summary: Whether the service can read its database.
+      security: []
+      responses:
+        '200':
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: The service runs but cannot read its database.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+components:
+  securitySchemes:
+    voter:
+      type: apiKey
+      in: cookie
+      name: voter
+      description: |
+        A random value given by `POST /api/join`. It identifies a browser, not a person, and
+        only its SHA-256 is stored.
+
+  responses:
+    BadRequest:
+      description: The body is not the JSON object this route expects (`bad_request`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    CrossOrigin:
+      description: |
+        The request was sent by a page of another site (`cross_origin`). Browsers say where a
+        request comes from; a request that changes something is only accepted from the
+        service's own pages, or from a program that is not a browser page.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotJoined:
+      description: |
+        This browser is not in the open room (`not_joined`): it never joined, or the room was
+        closed since. The page goes back to the join screen.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    State:
+      type: object
+      description: Everything a spectator page needs to draw itself.
+      required: [version, phase, question, choice]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          description: Goes up each time the room's public state changes. A vote does not change it.
+        phase:
+          type: string
+          enum: [waiting, question]
+          description: '`waiting` while no question is open, `question` while one is.'
+        question:
+          description: The open question, or null while waiting.
+          oneOf:
+            - $ref: '#/components/schemas/Question'
+            - type: 'null'
+        choice:
+          type: [integer, 'null']
+          minimum: 0
+          description: The index of the option this browser chose on the open question, or null.
+
+    Question:
+      type: object
+      description: |
+        A question as the public sees it. Counts and outcome are deliberately absent:
+        spectators never see them.
+      required: [id, text, options]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        text:
+          type: string
+          maxLength: 200
+        options:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items:
+            type: string
+            maxLength: 60
+
+    Ballot:
+      type: object
+      required: [questionId, choice]
+      additionalProperties: false
+      properties:
+        questionId:
+          type: integer
+          description: The id of the question the page is showing.
+        choice:
+          type: integer
+          minimum: 0
+          description: The index of the chosen option, starting at 0.
+
+    Error:
+      type: object
+      required: [error, message]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          enum:
+            - bad_request
+            - wrong_code
+            - room_full
+            - not_joined
+            - not_open
+            - no_option
+            - not_found
+            - cross_origin
+            - internal
+          description: Stable code, safe to switch on.
+        message:
+          type: string
+          description: English, for logs and developers. Not shown to spectators.
+
+    Health:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]

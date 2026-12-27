@@ -16,7 +16,9 @@ export default defineConfig(
       '_bmad',
       '_bmad-output',
       'design-artifacts',
-      'docs'
+      'docs',
+      // The web vote service: Go, and a few plain scripts with no build step.
+      'polling-app'
     ]
   },
   tseslint.configs.recommended,

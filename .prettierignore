@@ -4,3 +4,5 @@ pnpm-lock.yaml
 LICENSE.md
 tsconfig.json
 tsconfig.*.json
+# Go templates: HTML with {{ }} in it, which Prettier would mangle.
+polling-app/web/templates

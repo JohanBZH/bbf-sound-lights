@@ -116,6 +116,12 @@ func (s *Store) Question(ctx context.Context, id int64) (Question, error) {
 	return questionByID(ctx, s.db, id)
 }
 
+// OpenQuestion returns the question that is on the phones, or ErrNotFound when there is none.
+func (s *Store) OpenQuestion(ctx context.Context) (Question, error) {
+	return scanQuestion(s.db.QueryRowContext(ctx,
+		"SELECT "+questionColumns+" FROM question WHERE status = 'open'"))
+}
+
 // WaitingList returns the questions that wait to be pushed, in order.
 func (s *Store) WaitingList(ctx context.Context) ([]Question, error) {
 	rows, err := s.db.QueryContext(ctx,

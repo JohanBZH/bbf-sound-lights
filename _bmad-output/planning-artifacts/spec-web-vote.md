@@ -831,7 +831,10 @@ processor, send it over SSH, copy the database file, start the new image, call `
 and go back to the previous image if the check fails. The copy matters: a new version may
 migrate the database at start, and the previous version refuses a database newer than itself
 (section 10.3), so going back means putting the copy back too. Configuration and secrets (the tunnel's token, the path of the database) come
-from the environment and are never committed. The first admin account is created once by a
+from the environment and are never committed. The variables are listed by `server help`; in
+production `POLLING_PUBLIC_URL` is `https://missgameever.fun`, which also switches the cookies
+to HTTPS only. The privacy page promises that the request log is kept about seven days: the
+Compose file must cap the container's log accordingly. The first admin account is created once by a
 command inside the container. A nightly copy of the database file is the backup; it now holds
 the history as well as the waiting list.
 
@@ -884,7 +887,10 @@ Questions only you can answer; none blocks the first steps of section 16:
    already on it, and is it switched on all the time?
 3. Can the show computer have internet during a show, next to the N300? It decides whether the
    desktop panel can be the main admin screen or stays a comfort.
-4. Per-phone votes deleted when the room closes (W18): agreed, or keep them?
+4. Per-phone votes deleted when the room closes (W18): agreed, or keep them? Built as
+   "deleted" in the meantime.
+5. What should the privacy page show as contact (a name, and a way to reach it)? It is one
+   line of configuration, `POLLING_CONTACT`; left empty, the page shows no contact paragraph.
 
 ## 16. Order of work
 
