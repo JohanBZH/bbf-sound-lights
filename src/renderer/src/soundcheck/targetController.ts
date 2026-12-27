@@ -33,11 +33,7 @@ function scaleOf(state: AppState): ScaleRange {
 /** What the audience screen shows for a state of the target. */
 export function targetDisplayState(target: TargetState, scale: ScaleRange): TargetDisplayState {
   if (target.phase === 'result' && target.result) {
-    return {
-      phase: 'target-result',
-      passed: target.result.passed,
-      percent: target.result.percent
-    }
+    return { phase: 'target-result', passed: target.result.passed }
   }
   if (!isTargetRunning(target) || !target.run) {
     // Waiting: the band is shown, and no level. A needle that follows the room before the

@@ -1,6 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from 'playwright'
 import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
+import { crc32, deflateSync } from 'zlib'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { INITIAL_DECK_MODE, padIdsForDeckMode } from '../src/shared/types/deckMode'
@@ -79,6 +80,39 @@ function silentWav(seconds: number): Buffer {
   header.write('data', 36)
   header.writeUInt32LE(data.length, 40)
   return Buffer.concat([header, data])
+}
+
+/** A valid PNG picture: a warm gradient, so that a screenshot shows where it is drawn. */
+function gradientPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const typed = Buffer.concat([Buffer.from(type, 'ascii'), data])
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    const check = Buffer.alloc(4)
+    check.writeUInt32BE(crc32(typed))
+    return Buffer.concat([length, typed, check])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // bits per channel
+  header[9] = 2 // red, green, blue
+  // Each row: one byte that says "not filtered", then its pixels.
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = y * (width * 3 + 1) + 1 + x * 3
+      rows[at] = Math.round(60 + (150 * x) / width)
+      rows[at + 1] = Math.round(30 + (70 * y) / height)
+      rows[at + 2] = 24
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0))
+  ])
 }
 
 test.beforeAll(async () => {
@@ -958,68 +992,105 @@ test('Cible: the audience screen shows the gauge, the target and the verdict', a
     await display.waitForTimeout(900)
     await shot(name, display)
   }
-  // Where things are drawn, as fractions of the track's width.
-  const drawn = (): Promise<{ low: number; high: number; needle: number }> =>
+  // Where things are drawn, as fractions of the track's height, counted from its bottom: the
+  // gauge is a column, quiet at the bottom and loud at the top.
+  const drawn = (): Promise<{ low: number; high: number; needle: number; fill: number }> =>
     display.evaluate(() => {
       const box = (selector: string): DOMRect =>
         document.querySelector(selector)!.getBoundingClientRect()
       const track = box('.target-gauge__track')
       const band = box('.target-gauge__band')
       const needle = box('.target-gauge__needle > span')
-      const along = (x: number): number => (x - track.left) / track.width
+      const fill = box('.target-gauge__fill')
+      const up = (y: number): number => (track.bottom - y) / track.height
       return {
-        low: along(band.left),
-        high: along(band.right),
-        needle: along(needle.left + needle.width / 2)
+        low: up(band.bottom),
+        high: up(band.top),
+        needle: up(needle.top + needle.height / 2),
+        fill: up(fill.top)
       }
     })
+  const fillColour = (): Promise<string> =>
+    display.evaluate(
+      () => getComputedStyle(document.querySelector('.target-gauge__fill')!).backgroundColor
+    )
+
+  // A column: taller than it is wide, and whole inside the window with its two captions.
+  const shape = await display.evaluate(() => {
+    const track = document.querySelector('.target-gauge__track')!.getBoundingClientRect()
+    const gaugeBox = document.querySelector('.target-gauge')!.getBoundingClientRect()
+    return {
+      tall: track.height / track.width,
+      top: gaugeBox.top,
+      bottom: gaugeBox.bottom,
+      right: gaugeBox.right,
+      windowWidth: window.innerWidth,
+      windowHeight: window.innerHeight
+    }
+  })
+  expect(shape.tall).toBeGreaterThan(3)
+  expect(shape.top).toBeGreaterThanOrEqual(0)
+  expect(shape.bottom).toBeLessThanOrEqual(shape.windowHeight)
+  expect(shape.right).toBeLessThanOrEqual(shape.windowWidth)
 
   await shotOfDisplay('cible-1-attente')
 
   await show({
     phase: 'target-practice',
-    gauge: { level: 0.3, low: 0.5, high: 0.7, inside: false },
+    gauge: { level: 0.3, low: 0.5, high: 0.7, inside: false, heat: 1 },
     durationMs: 60_000
   })
   await expect(kicker).toHaveText('Entraînement')
   await expect(title).toHaveText('Trouvez le bon volume')
   await expect(gauge).toHaveAttribute('data-inside', 'false')
-  // The band and the needle are drawn where the numbers say.
+  // The band, the needle and the top of the column are drawn where the numbers say.
   await expect.poll(async () => (await drawn()).needle).toBeCloseTo(0.3, 2)
   const outside = await drawn()
   expect(outside.low).toBeCloseTo(0.5, 2)
   expect(outside.high).toBeCloseTo(0.7, 2)
-  await shotOfDisplay('cible-2-entrainement')
+  expect(outside.fill).toBeCloseTo(0.3, 2)
+  // Far from the target: red.
+  await expect.poll(fillColour).toBe('rgb(214, 46, 40)')
+  await shotOfDisplay('cible-2-loin')
+
+  // Just out of it: on the way from green to red.
+  await show({
+    phase: 'target-practice',
+    gauge: { level: 0.74, low: 0.5, high: 0.7, inside: false, heat: 0.5 },
+    durationMs: 60_000
+  })
+  await expect.poll(fillColour).toBe('rgb(240, 171, 47)')
+  await shotOfDisplay('cible-2b-proche')
 
   await show({
     phase: 'target-countdown',
-    gauge: { level: 0.58, low: 0.5, high: 0.7, inside: true },
+    gauge: { level: 0.58, low: 0.5, high: 0.7, inside: true, heat: 0 },
     secondsLeft: 3
   })
   await expect(kicker).toHaveText('Préparez-vous')
   await expect(title).toHaveText('3')
   await expect(gauge).toHaveAttribute('data-inside', 'true')
   await expect.poll(async () => (await drawn()).needle).toBeCloseTo(0.58, 2)
+  // In the target: green.
+  await expect.poll(fillColour).toBe('rgb(58, 190, 92)')
   await shotOfDisplay('cible-3-decompte')
 
   await show({
     phase: 'target-recording',
-    gauge: { level: 0.62, low: 0.5, high: 0.7, inside: true },
+    gauge: { level: 0.62, low: 0.5, high: 0.7, inside: true, heat: 0 },
     durationMs: 60_000
   })
   await expect(title).toHaveText('Restez dans la cible')
   await shotOfDisplay('cible-4-mesure')
 
-  await show({ phase: 'target-result', passed: true, percent: 72 })
-  await expect(title).toHaveText('Réussi')
-  await expect(display.getByTestId('vote-display-subtitle')).toHaveText(
-    '72\u00a0% du temps dans la cible'
-  )
+  // The verdict is a word: no share of time, no number, no gauge.
+  await show({ phase: 'target-result', passed: true })
+  await expect(screen).toHaveText('Réussi')
   await expect(gauge).toBeHidden()
   await shotOfDisplay('cible-5-reussi')
 
-  await show({ phase: 'target-result', passed: false, percent: 41 })
-  await expect(title).toHaveText('Manqué')
+  await show({ phase: 'target-result', passed: false })
+  await expect(screen).toHaveText('Manqué')
   await shotOfDisplay('cible-6-manque')
 
   // A real attempt drives this window too: started in the operator window, it shows here.
@@ -1031,9 +1102,208 @@ test('Cible: the audience screen shows the gauge, the target and the verdict', a
   await expect(gauge).toHaveAttribute('data-live', 'true')
   await expect(screen).toHaveAttribute('data-phase', 'target-recording', { timeout: 5000 })
   await expect(screen).toHaveAttribute('data-phase', 'target-result', { timeout: 5000 })
-  await expect(title).toHaveText(/^(Réussi|Manqué)$/)
+  await expect(screen).toHaveText(/^(Réussi|Manqué)$/)
+  // The operator still reads the share of time behind the verdict.
+  await expect(page.getByTestId('target-result')).toHaveText(/\d+ % of the recording/)
   await page.getByRole('button', { name: 'Clear the result' }).click()
   await expect(screen).toHaveAttribute('data-phase', 'target-ready')
+
+  await Promise.all([
+    display.waitForEvent('close'),
+    page.evaluate(() => window.api.closeVoteDisplay())
+  ])
+  expect(pageErrors()).toEqual([])
+})
+
+// --- "Ambiance": the audience screen rests on a background ---------------------------------------
+
+test('Ambiance: a picture and a looping video fill the audience screen', async () => {
+  const mediaDir = join(userDataDir, 'ambiance')
+  await mkdir(mediaDir, { recursive: true })
+  const picturePath = join(mediaDir, 'La taverne #1.png')
+  const videoPath = join(mediaDir, 'feu.webm')
+  await writeFile(picturePath, gradientPng(640, 360))
+  // No video file ships with the tests and none can be written by hand: the app's own
+  // Chromium records one, half a second of a canvas changing colour.
+  const videoBytes = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 180
+    const context = canvas.getContext('2d')!
+    const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: 'video/webm' })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (event) => chunks.push(event.data)
+    const stopped = new Promise((resolve) => (recorder.onstop = resolve))
+    recorder.start()
+    const start = performance.now()
+    await new Promise<void>((resolve) => {
+      const draw = (): void => {
+        const elapsed = (performance.now() - start) / 500
+        context.fillStyle = `hsl(${20 + 25 * elapsed} 85% ${25 + 30 * elapsed}%)`
+        context.fillRect(0, 0, canvas.width, canvas.height)
+        if (elapsed < 1) requestAnimationFrame(draw)
+        else resolve()
+      }
+      draw()
+    })
+    recorder.stop()
+    await stopped
+    return [...new Uint8Array(await new Blob(chunks).arrayBuffer())]
+  })
+  expect(videoBytes.length).toBeGreaterThan(500)
+  await writeFile(videoPath, Buffer.from(videoBytes))
+
+  // The formats the panel announces are those this Chromium decodes.
+  expect(
+    await page.evaluate(() => {
+      const video = document.createElement('video')
+      return ['video/mp4; codecs="avc1.42E01E"', 'video/webm; codecs="vp9"'].map((type) =>
+        video.canPlayType(type)
+      )
+    })
+  ).toEqual(['probably', 'probably'])
+
+  await page.getByRole('tab', { name: 'Ambiance' }).click()
+  // Nothing yet: the stone alone, selected.
+  await expect(page.getByTestId('ambient-tile-none')).toHaveAttribute('aria-pressed', 'true')
+
+  // The native file picker is stubbed, as for the tracks. A file the screen cannot show is
+  // left out even if the picker returns it.
+  await app.evaluate(
+    ({ dialog }, filePaths) => {
+      dialog.showOpenDialog = (async () => ({
+        canceled: false,
+        filePaths
+      })) as typeof dialog.showOpenDialog
+    },
+    [picturePath, join(mediaDir, 'notes.txt'), videoPath]
+  )
+  await page.getByTestId('ambient-add').click()
+  const tiles = page.locator('[data-testid^="ambient-tile-"]')
+  await expect(tiles).toHaveCount(3)
+  const pictureTile = tiles.nth(1)
+  const videoTile = tiles.nth(2)
+  await expect(pictureTile).toHaveText('La taverne #1.png')
+  await expect(videoTile).toHaveText('feu.webm')
+  // The first file added is selected, and the list is saved as it changes.
+  await expect(pictureTile).toHaveAttribute('aria-pressed', 'true')
+  await expect
+    .poll(() => page.evaluate(() => window.api.getAmbientSettings()))
+    .toMatchObject({ items: [{ path: picturePath }, { path: videoPath }], fit: 'cover' })
+  // Both thumbnails are really drawn: the files are read through the app's own scheme, under
+  // the page's security policy.
+  await expect
+    .poll(() => pictureTile.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(640)
+  await expect
+    .poll(() => videoTile.locator('video').evaluate((video: HTMLVideoElement) => video.videoWidth))
+    .toBe(320)
+  await shot('ambiance-1-panneau')
+
+  const [display] = await Promise.all([
+    app.waitForEvent('window'),
+    page.getByTestId('ambient-open').click()
+  ])
+  await display.waitForLoadState('domcontentloaded')
+  const screen = display.getByTestId('vote-display')
+  const ambient = display.getByTestId('ambient-display')
+  const media = display.getByTestId('ambient-display-media')
+  const shotOfDisplay = async (name: string): Promise<void> => {
+    if (!shotsDir) return
+    await display.waitForTimeout(900)
+    await shot(name, display)
+  }
+
+  // The picture, over the whole window, and not a word on it.
+  await expect(screen).toHaveAttribute('data-phase', 'ambient')
+  await expect(ambient).toHaveAttribute('data-shown', 'image')
+  await expect(screen).toHaveText('')
+  const covers = (): Promise<boolean> =>
+    media.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      return (
+        box.left === 0 &&
+        box.top === 0 &&
+        box.width === window.innerWidth &&
+        box.height === window.innerHeight
+      )
+    })
+  expect(await covers()).toBe(true)
+  await expect(media).toHaveCSS('object-fit', 'cover')
+  await expect(media).toHaveCSS('opacity', '1')
+  await shotOfDisplay('ambiance-2-image')
+
+  // Shown whole instead of filling the screen.
+  await page.getByTestId('ambient-fit-contain').click()
+  await expect(media).toHaveCSS('object-fit', 'contain')
+  await page.getByTestId('ambient-fit-cover').click()
+  await expect(media).toHaveCSS('object-fit', 'cover')
+
+  // Another background is picked in the panel: the screen follows. A video plays by itself,
+  // without sound, and starts again when it ends.
+  await videoTile.click()
+  await expect(ambient).toHaveAttribute('data-shown', 'video')
+  expect(await covers()).toBe(true)
+  const playback = (): Promise<{ time: number; paused: boolean; muted: boolean; loop: boolean }> =>
+    media.evaluate((video: HTMLVideoElement) => ({
+      time: video.currentTime,
+      paused: video.paused,
+      muted: video.muted,
+      loop: video.loop
+    }))
+  await expect.poll(async () => (await playback()).time).toBeGreaterThan(0)
+  expect(await playback()).toMatchObject({ paused: false, muted: true, loop: true })
+  // Half a second of video, watched for two seconds: still playing means it looped.
+  const restarts = await media.evaluate(
+    (video: HTMLVideoElement) =>
+      new Promise<number>((resolve) => {
+        let count = 0
+        let last = video.currentTime
+        video.addEventListener('timeupdate', () => {
+          if (video.currentTime < last) count++
+          last = video.currentTime
+        })
+        setTimeout(() => resolve(count), 2000)
+      })
+  )
+  expect(restarts).toBeGreaterThanOrEqual(1)
+  expect((await playback()).paused).toBe(false)
+  await shotOfDisplay('ambiance-3-video')
+
+  // The target takes the screen, then the ambiance takes it back, in the same window.
+  await page.getByRole('tab', { name: 'Cible' }).click()
+  await page.getByRole('button', { name: /start screen/i }).click()
+  await expect(screen).toHaveAttribute('data-phase', 'target-ready')
+  // Picking a background meanwhile prepares the next ambiance and leaves the screen alone.
+  await page.getByRole('tab', { name: 'Ambiance' }).click()
+  await page.getByTestId('ambient-tile-none').click()
+  await expect(page.getByTestId('ambient-tile-none')).toHaveAttribute('aria-pressed', 'true')
+  await display.waitForTimeout(300)
+  await expect(screen).toHaveAttribute('data-phase', 'target-ready')
+  await page.getByTestId('ambient-open').click()
+  await expect(screen).toHaveAttribute('data-phase', 'ambient')
+  // The stone alone.
+  await expect(ambient).toHaveAttribute('data-shown', 'none')
+  expect(app.windows()).toHaveLength(2)
+  await shotOfDisplay('ambiance-4-pierre')
+
+  // A file that has gone: the panel says so when it is shown again, and the screen keeps to
+  // the stone instead of a broken picture.
+  await rm(picturePath)
+  await page.getByRole('tab', { name: 'Notes' }).click()
+  await page.getByRole('tab', { name: 'Ambiance' }).click()
+  await expect(pictureTile).toHaveAttribute('data-missing', 'true')
+  await expect(pictureTile).toContainText('File not found')
+  await pictureTile.click()
+  await expect(ambient).toHaveAttribute('data-shown', 'none')
+  await expect(display.getByTestId('ambient-display-media')).toHaveCount(0)
+
+  // Removing it leaves the video, and the stone on screen.
+  await page.getByRole('button', { name: 'Remove La taverne #1.png' }).click()
+  await expect(tiles).toHaveCount(2)
+  await expect
+    .poll(() => page.evaluate(() => window.api.getAmbientSettings()))
+    .toMatchObject({ items: [{ path: videoPath }], selectedId: null })
 
   await Promise.all([
     display.waitForEvent('close'),

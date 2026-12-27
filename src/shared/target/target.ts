@@ -1,6 +1,7 @@
 import type { ScaleRange } from '../types/soundcheck'
 import {
   DEFAULT_TARGET_SETTINGS,
+  TARGET_FADE_POINTS,
   type TargetGauge,
   type TargetResult,
   type TargetSettings
@@ -60,6 +61,16 @@ export function levelPoints(dbfs: number, scale: ScaleRange): number {
   return dbfsToScore(dbfs, scale)
 }
 
+/**
+ * How far a level is from the band, from 0 (inside) to 1 (TARGET_FADE_POINTS away or more).
+ * Measured on the level itself, not on where the gauge draws it: a crowd louder than the top
+ * of the scale is drawn at the top, and is still as far out as it really is.
+ */
+export function bandHeat(points: number, band: TargetBand): number {
+  const away = Math.max(band.low - points, points - band.high, 0)
+  return Math.min(1, away / TARGET_FADE_POINTS)
+}
+
 /** What the gauge draws for a level (null: none to show). */
 export function gaugeOf(
   dbfs: number | null,
@@ -72,7 +83,8 @@ export function gaugeOf(
     level: points === null ? null : Math.min(1, points / 100),
     low: band.low / 100,
     high: band.high / 100,
-    inside: points !== null && isInsideBand(points, band)
+    inside: points !== null && isInsideBand(points, band),
+    heat: points === null ? 0 : bandHeat(points, band)
   }
 }
 

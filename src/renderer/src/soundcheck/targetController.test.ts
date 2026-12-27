@@ -264,21 +264,21 @@ describe('the audience screen', () => {
     startTargetRun()
     expect(lastScreen()).toEqual({
       phase: 'target-practice',
-      gauge: { level: null, ...BAND, inside: false },
+      gauge: { level: null, ...BAND, inside: false, heat: 0 },
       durationMs: 5000
     })
 
     sendFastLevel(INSIDE)
     expect(lastScreen()).toEqual({
       phase: 'target-practice',
-      gauge: { level: 0.5, ...BAND, inside: true },
+      gauge: { level: 0.5, ...BAND, inside: true, heat: 0 },
       durationMs: 5000
     })
 
     seconds(5)
     expect(lastScreen()).toEqual({
       phase: 'target-countdown',
-      gauge: { level: 0.5, ...BAND, inside: true },
+      gauge: { level: 0.5, ...BAND, inside: true, heat: 0 },
       secondsLeft: 3
     })
     seconds(2)
@@ -288,12 +288,13 @@ describe('the audience screen', () => {
     sendFastLevel(OUTSIDE)
     expect(lastScreen()).toEqual({
       phase: 'target-recording',
-      gauge: { level: 0.2, ...BAND, inside: false },
+      gauge: { level: 0.2, ...BAND, inside: false, heat: 1 },
       durationMs: 10000
     })
 
     seconds(10)
-    expect(lastScreen()).toEqual({ phase: 'target-result', passed: false, percent: 0 })
+    // A yes or a no: the share of time is not sent to the public's screen.
+    expect(lastScreen()).toEqual({ phase: 'target-result', passed: false })
   })
 
   it('shows the band the attempt started with, even if the fields change meanwhile', () => {
@@ -308,7 +309,7 @@ describe('the audience screen', () => {
     await openTargetDisplay()
     expect(updateVoteDisplay).toHaveBeenLastCalledWith({
       phase: 'target-ready',
-      gauge: { level: null, ...BAND, inside: false }
+      gauge: { level: null, ...BAND, inside: false, heat: 0 }
     })
     expect(openVoteDisplay).toHaveBeenCalledTimes(1)
   })
@@ -368,7 +369,7 @@ describe('sharing the audience screen with the vote', () => {
     await saveTargetSettings({ ...SETTINGS, centre: 70 })
     expect(lastScreen()).toEqual({
       phase: 'target-ready',
-      gauge: { level: null, low: 0.6, high: 0.8, inside: false }
+      gauge: { level: null, low: 0.6, high: 0.8, inside: false, heat: 0 }
     })
   })
 

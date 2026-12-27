@@ -16,6 +16,7 @@ import { initMicInput } from './audio/micInput'
 import { initSoundcheck } from './soundcheck/soundcheckController'
 import { initVoteDisplayController } from './soundcheck/voteDisplayController'
 import { initTarget } from './soundcheck/targetController'
+import { initAmbient } from './soundcheck/ambientController'
 import { flushPendingNoteSaves } from './playlist/playlistController'
 import { reportError } from './lib/reportError'
 import PlaylistLibrary from './ui/PlaylistLibrary'
@@ -49,6 +50,8 @@ function App(): React.JSX.Element {
       reportError('Could not start the sound meter', error)
     )
     initTarget().catch((error: unknown) => reportError('Could not start the target', error))
+    // Reports its own failure: without the list, the screen still shows the stone.
+    void initAmbient()
   }, [])
 
   useEffect(() => {

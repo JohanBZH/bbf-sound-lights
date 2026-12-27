@@ -1,12 +1,12 @@
-import type { AudienceDisplayState } from '../../../shared/types/target'
+import type { AudienceDisplayState } from '../../../shared/types/audience'
 
-// There is one audience window and two things that want to show something on it: the vote
-// and the target. Each one sends a screen when it has something new to show, and the last
-// one to do so has the screen. This module remembers who that is, so that the other does not
-// take the screen back for a change the public is not meant to see (the operator adjusting a
-// target band while a vote is displayed, for one).
+// There is one audience window and three things that want to show something on it: the vote,
+// the target and the ambiance. Each one sends a screen when it has something new to show, and
+// the last one to do so has the screen. This module remembers who that is, so that the others
+// do not take the screen back for a change the public is not meant to see (the operator
+// adjusting a target band, or picking the next background, while a vote is displayed).
 
-export type ScreenOwner = 'vote' | 'target'
+export type ScreenOwner = 'vote' | 'target' | 'ambient'
 
 const INITIAL: AudienceDisplayState = { phase: 'ready', labels: [] }
 

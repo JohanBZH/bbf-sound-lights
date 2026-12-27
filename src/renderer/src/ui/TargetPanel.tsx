@@ -14,6 +14,7 @@ import type { TargetSettings } from '../../../shared/types/target'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { cn } from '../lib/utils'
+import { heatColour, heatGradient } from './targetColours'
 
 const FIELDS: { key: keyof TargetSettings; label: string; unit: string; hint: string }[] = [
   { key: 'centre', label: 'Centre', unit: '', hint: 'Middle of the target, on the 0 to 100 scale' },
@@ -160,21 +161,28 @@ export default function TargetPanel(): React.JSX.Element {
       </div>
 
       <div className="flex flex-col gap-1">
+        {/* The public's gauge laid on its side, in the same colours: green in the target,
+            then yellow, orange and red as the level leaves it. */}
         <div
-          className="relative h-5 w-full overflow-hidden rounded-sm bg-white/10"
+          className="relative h-5 w-full overflow-hidden rounded-sm bg-black/40"
           data-testid="target-gauge"
           data-inside={gauge.inside}
         >
+          <div
+            className="absolute inset-0 opacity-25"
+            style={{ background: heatGradient(gauge.low, gauge.high, 'to right') }}
+          />
           {gauge.level !== null && (
             <div
-              className="absolute inset-y-0 left-0 bg-secondary/70"
-              style={{ width: `${gauge.level * 100}%` }}
+              className="absolute inset-y-0 left-0"
+              data-testid="target-gauge-fill"
+              style={{ width: `${gauge.level * 100}%`, background: heatColour(gauge.heat) }}
             />
           )}
           <div
             className={cn(
               'absolute inset-y-0 border-x-2',
-              gauge.inside ? 'border-quaternary bg-quaternary/40' : 'border-white/70 bg-white/15'
+              gauge.inside ? 'border-white' : 'border-white/70'
             )}
             style={{ left: `${gauge.low * 100}%`, width: `${(gauge.high - gauge.low) * 100}%` }}
           />

@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import '@testing-library/jest-dom/vitest'
 import VoteDisplay from './VoteDisplay'
 import type { VoteDisplayState } from '../../../shared/types/soundcheck'
-import type { AudienceDisplayState, TargetGauge } from '../../../shared/types/target'
+import type { AudienceDisplayState } from '../../../shared/types/audience'
+import type { TargetGauge } from '../../../shared/types/target'
+import { mediaUrlForPath } from '../../../shared/mediaUrl'
 
 let listener: ((state: AudienceDisplayState) => void) | null
 let getVoteDisplayState: ReturnType<typeof vi.fn>
@@ -180,7 +182,7 @@ describe('VoteDisplay', () => {
 })
 
 describe('VoteDisplay showing the target', () => {
-  const GAUGE: TargetGauge = { level: 0.5, low: 0.4, high: 0.6, inside: true }
+  const GAUGE: TargetGauge = { level: 0.5, low: 0.4, high: 0.6, inside: true, heat: 0 }
   const gauge = (): HTMLElement => screen.getByTestId('target-display-gauge')
   const kicker = (): HTMLElement => screen.getByTestId('vote-display-kicker')
   const rule = (): HTMLElement => screen.getByTestId('target-display-rule')
@@ -207,11 +209,34 @@ describe('VoteDisplay showing the target', () => {
 
     push({
       phase: 'target-practice',
-      gauge: { ...GAUGE, level: 0.2, inside: false },
+      gauge: { ...GAUGE, level: 0.2, inside: false, heat: 1 },
       durationMs: 15000
     })
     expect(gauge().style.getPropertyValue('--level')).toBe('0.2')
     expect(gauge()).toHaveAttribute('data-inside', 'false')
+  })
+
+  it('colours the gauge by its distance to the target: green inside, red far from it', () => {
+    const push = renderDisplay()
+    const colour = (): string => gauge().style.getPropertyValue('--heat-colour')
+    push({ phase: 'target-practice', gauge: GAUGE, durationMs: 15000 })
+    expect(colour()).toBe('rgb(58 190 92)')
+    push({
+      phase: 'target-practice',
+      gauge: { ...GAUGE, level: 0.63, inside: false, heat: 1 / 3 },
+      durationMs: 15000
+    })
+    expect(colour()).toBe('rgb(240 208 56)')
+    push({
+      phase: 'target-practice',
+      gauge: { ...GAUGE, level: 0.9, inside: false, heat: 1 },
+      durationMs: 15000
+    })
+    expect(colour()).toBe('rgb(214 46 40)')
+    // The scale painted behind the column is green across the band.
+    expect(gauge().style.getPropertyValue('--scale')).toContain(
+      'rgb(58 190 92) 40.00%, rgb(58 190 92) 60.00%'
+    )
   })
 
   it('counts down, then asks to hold the target', () => {
@@ -253,16 +278,14 @@ describe('VoteDisplay showing the target', () => {
     expect(rule()).not.toBe(practiceRule)
   })
 
-  it('announces a pass or a miss, with the share of time, and no gauge', () => {
+  it('announces a pass or a miss, and nothing else: no number, no gauge', () => {
     const push = renderDisplay()
-    push({ phase: 'target-result', passed: true, percent: 72 })
-    expect(title()).toHaveTextContent('Réussi')
-    expect(subtitle().textContent).toBe('72\u00a0% du temps dans la cible')
+    push({ phase: 'target-result', passed: true })
+    expect(screen.getByTestId('vote-display').textContent).toBe('Réussi')
     expect(screen.queryByTestId('target-display-gauge')).toBeNull()
 
-    push({ phase: 'target-result', passed: false, percent: 41 })
-    expect(title()).toHaveTextContent('Manqué')
-    expect(subtitle().textContent).toBe('41\u00a0% du temps dans la cible')
+    push({ phase: 'target-result', passed: false })
+    expect(screen.getByTestId('vote-display').textContent).toBe('Manqué')
   })
 
   it('goes from the target to a vote and back', () => {
@@ -274,5 +297,52 @@ describe('VoteDisplay showing the target', () => {
     push({ phase: 'target-ready', gauge: { ...GAUGE, level: null, inside: false } })
     expect(gauge()).toBeInTheDocument()
     expect(screen.queryByTestId('vote-display-choices')).toBeNull()
+  })
+})
+
+describe('VoteDisplay showing an ambient background', () => {
+  const PICTURE = '/shows/taverne.png'
+  const media = (): HTMLElement => screen.getByTestId('ambient-display-media')
+
+  it('shows the background and nothing else', () => {
+    const push = renderDisplay()
+    push({ phase: 'ambient', path: PICTURE, fit: 'cover' })
+    expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'ambient')
+    expect(media()).toHaveAttribute('src', mediaUrlForPath(PICTURE))
+    expect(screen.getByTestId('vote-display').textContent).toBe('')
+  })
+
+  it('starts a new background hidden, so that it fades in like the first', () => {
+    const push = renderDisplay()
+    push({ phase: 'ambient', path: PICTURE, fit: 'cover' })
+    fireEvent.load(media())
+    const first = media()
+    push({ phase: 'ambient', path: '/shows/forêt.jpg', fit: 'cover' })
+    expect(media()).not.toBe(first)
+    expect(screen.getByTestId('ambient-display')).toHaveAttribute('data-shown', 'loading')
+  })
+
+  it('keeps the same picture when only its placement changes', () => {
+    const push = renderDisplay()
+    push({ phase: 'ambient', path: PICTURE, fit: 'cover' })
+    fireEvent.load(media())
+    const first = media()
+    push({ phase: 'ambient', path: PICTURE, fit: 'contain' })
+    expect(media()).toBe(first)
+    expect(screen.getByTestId('ambient-display')).toHaveAttribute('data-fit', 'contain')
+    expect(screen.getByTestId('ambient-display')).toHaveAttribute('data-shown', 'image')
+  })
+
+  it('gives way to a vote and to the target, and comes back', () => {
+    const push = renderDisplay()
+    push({ phase: 'ambient', path: PICTURE, fit: 'cover' })
+    push({ phase: 'ready', labels: ['Pizza', 'Sushi'] })
+    expect(title()).toHaveTextContent('Faites votre choix')
+    expect(screen.queryByTestId('ambient-display')).toBeNull()
+    push({ phase: 'target-result', passed: true })
+    expect(title()).toHaveTextContent('Réussi')
+    push({ phase: 'ambient', path: null, fit: 'cover' })
+    expect(screen.getByTestId('ambient-display')).toHaveAttribute('data-shown', 'none')
+    expect(screen.queryByTestId('vote-display-title')).toBeNull()
   })
 })

@@ -2,9 +2,12 @@ import { promises as fs } from 'fs'
 import type { FileHandle } from 'fs/promises'
 import { Readable } from 'stream'
 import { audioMimeType } from '../shared/audioFormats'
+import { visualMimeType } from '../shared/visualFormats'
 import { filePathFromMediaUrl } from '../shared/mediaUrl'
 
-// How a deck's <audio> element gets a track's bytes.
+// How a deck's <audio> element gets a track's bytes, and the audience screen its ambient
+// background (a picture, or a video that loops). The explanation below speaks of a track; a
+// video is fetched the same way, a picture in one go.
 //
 // The element is given a URL in the app's own scheme (src/shared/mediaUrl.ts) and fetches it
 // the way a browser fetches any media file: not the whole thing, but the bytes it needs next,
@@ -21,7 +24,7 @@ import { filePathFromMediaUrl } from '../shared/mediaUrl'
 //   200 OK                                                          the whole file
 //   416 Range Not Satisfiable                                       the range starts past the end
 //   404, 403, 415                                                   no such file, not readable,
-//                                                                   not an audio format
+//                                                                   not a format the app opens
 //
 // The element tells the page nothing about why a file failed. The page asks again with a HEAD
 // request ("answer as you would, without the content") and reads the status: see
@@ -102,8 +105,9 @@ export async function handleMediaRequest(request: Request): Promise<Response> {
   }
   const filePath = filePathFromMediaUrl(request.url)
   if (filePath === null) return respond(400)
-  // Only audio files: this is not a way to read any file on the machine.
-  const contentType = audioMimeType(filePath)
+  // Only what the app plays and shows, by its extension: this is not a way to read any file
+  // on the machine.
+  const contentType = audioMimeType(filePath) ?? visualMimeType(filePath)
   if (contentType === null) return respond(415)
 
   // Open first, then ask the open file for its size. The size and the bytes are then those of

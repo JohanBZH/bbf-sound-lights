@@ -17,17 +17,20 @@ import {
 import { fileWorkSettled, hasPendingFileWork } from './jsonFile'
 import { findMissingFiles, readTrackDurations } from './trackMetadata'
 import type { SoundcheckSettings, Vote } from '../shared/types/soundcheck'
-import type { AudienceDisplayState } from '../shared/types/target'
+import type { AudienceDisplayState } from '../shared/types/audience'
 import { readTargetSettings, writeTargetSettings } from './targetSettings'
+import { readAmbientSettings, writeAmbientSettings } from './ambientSettings'
 import { listVotes, writeVote } from './voteStore'
 import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
 import { MeterService, type NativeMeter } from './meterService'
 import { AUDIO_EXTENSIONS } from '../shared/audioFormats'
+import { VISUAL_EXTENSIONS } from '../shared/visualFormats'
 import { MEDIA_SCHEME } from '../shared/mediaUrl'
 import { handleMediaRequest } from './mediaProtocol'
 
-// The scheme decks play their tracks from (see mediaProtocol.ts) needs two privileges, and a
-// scheme's privileges are fixed when the app starts: this has to run before the ready event.
+// The scheme decks play their tracks from, and the audience screen its backgrounds (see
+// mediaProtocol.ts), needs two privileges, and a scheme's privileges are fixed when the app
+// starts: this has to run before the ready event.
 // Only what is needed is granted; each was checked by removing it (Electron 39):
 // - corsEnabled: a deck's <audio> element fetches its file with CORS, which is the condition
 //   for its sound to enter the Web Audio mixer. Without the privilege such a fetch is refused.
@@ -63,6 +66,10 @@ function soundcheckSettingsPath(): string {
 
 function targetSettingsPath(): string {
   return join(app.getPath('userData'), 'target-settings.json')
+}
+
+function ambientSettingsPath(): string {
+  return join(app.getPath('userData'), 'ambient-settings.json')
 }
 
 // NFR8: the native addon is optional at runtime. A missing or broken binary (not built yet,
@@ -128,6 +135,14 @@ async function showOpenAudioFileDialog(window: BrowserWindow): Promise<string[]>
   const result = await dialog.showOpenDialog(window, {
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: 'Audio', extensions: AUDIO_EXTENSIONS }]
+  })
+  return result.canceled ? [] : result.filePaths
+}
+
+async function showOpenVisualFileDialog(window: BrowserWindow): Promise<string[]> {
+  const result = await dialog.showOpenDialog(window, {
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Pictures and videos', extensions: VISUAL_EXTENSIONS }]
   })
   return result.canceled ? [] : result.filePaths
 }
@@ -200,7 +215,7 @@ function createVoteDisplayWindow(): void {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#000000',
-    title: 'Vote display',
+    title: 'Audience screen',
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -319,6 +334,10 @@ app.whenReady().then(() => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
     return window ? showOpenAudioFileDialog(window) : Promise.resolve([])
   })
+  ipcMain.handle('dialog:showOpenVisualFileDialog', (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
+    return window ? showOpenVisualFileDialog(window) : Promise.resolve([])
+  })
   ipcMain.handle('preset:write', (_event, name: string, preset: Preset) =>
     writePreset(presetsDir(), name, preset)
   )
@@ -375,6 +394,10 @@ app.whenReady().then(() => {
   ipcMain.handle('target:getSettings', () => readTargetSettings(targetSettingsPath()))
   ipcMain.handle('target:setSettings', (_event, settings: unknown) =>
     writeTargetSettings(targetSettingsPath(), settings)
+  )
+  ipcMain.handle('ambient:getSettings', () => readAmbientSettings(ambientSettingsPath()))
+  ipcMain.handle('ambient:setSettings', (_event, settings: unknown) =>
+    writeAmbientSettings(ambientSettingsPath(), settings)
   )
   ipcMain.handle('voteDisplay:update', (_event, state: AudienceDisplayState) => {
     voteDisplayState = state

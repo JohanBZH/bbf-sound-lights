@@ -247,7 +247,7 @@ describe('TargetPanel attempt', () => {
     await waitFor(() => expect(api.openVoteDisplay).toHaveBeenCalled())
     expect(api.updateVoteDisplay).toHaveBeenCalledWith({
       phase: 'target-ready',
-      gauge: { level: null, low: 0.4, high: 0.6, inside: false }
+      gauge: { level: null, low: 0.4, high: 0.6, inside: false, heat: 0 }
     })
   })
 })

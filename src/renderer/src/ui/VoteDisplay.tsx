@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { VoteDisplayBar, VoteDisplayState } from '../../../shared/types/soundcheck'
-import { isTargetDisplayState, type AudienceDisplayState } from '../../../shared/types/target'
+import {
+  isAmbientDisplayState,
+  isTargetDisplayState,
+  type AudienceDisplayState
+} from '../../../shared/types/audience'
 import TargetScreen from './TargetDisplay'
+import AmbientScreen from './AmbientDisplay'
 // The typeface is bundled: the show machine may have no network, and the page's security
 // policy only loads fonts shipped with the app anyway. Cinzel is under the Open Font License.
 import '@fontsource/cinzel/latin-400.css'
@@ -144,8 +149,8 @@ function VoteScreen({ state }: { state: VoteDisplayState }): React.JSX.Element {
 }
 
 // Audience-facing window opened on the second display by "Start screen". It is passive: the
-// operator window decides what it shows (a vote's screen or the target's, see audienceScreen)
-// and sends it through the main process.
+// operator window decides what it shows (a vote's screen, the target's or an ambient
+// background, see audienceScreen) and sends it through the main process.
 export default function VoteDisplay(): React.JSX.Element {
   const [state, setState] = useState<AudienceDisplayState>({ phase: 'ready', labels: [] })
   const gotPush = useRef(false)
@@ -196,7 +201,10 @@ export default function VoteDisplay(): React.JSX.Element {
           .catch((error: unknown) => console.error('could not toggle the frame:', error))
       }
     >
-      {isTargetDisplayState(state) ? (
+      {isAmbientDisplayState(state) ? (
+        // Keyed by the file: another background is another element, which fades in.
+        <AmbientScreen key={state.path ?? ''} state={state} />
+      ) : isTargetDisplayState(state) ? (
         <TargetScreen state={state} />
       ) : (
         // Keyed by what is shown: a new screen is a new element, which fades in.

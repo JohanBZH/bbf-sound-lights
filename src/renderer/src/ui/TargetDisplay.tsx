@@ -1,17 +1,14 @@
 import type { CSSProperties } from 'react'
 import type { TargetDisplayState, TargetGauge } from '../../../shared/types/target'
+import { heatColour, heatGradient } from './targetColours'
 import './TargetDisplay.css'
 
 // The audience's side of "Cible". Rendered inside the audience window (see VoteDisplay),
 // with the same stone and lettering. All of its text is in French.
 
-// French puts a space before "%": a non-breaking one, so the sign never starts a line.
-const NBSP = '\u00a0'
-
 interface Text {
   kicker?: string
   title: string
-  subtitle?: string
 }
 
 function textFor(state: TargetDisplayState): Text {
@@ -25,22 +22,27 @@ function textFor(state: TargetDisplayState): Text {
     case 'target-recording':
       return { kicker: 'C’est parti', title: 'Restez dans la cible' }
     case 'target-result':
-      return {
-        title: state.passed ? 'Réussi' : 'Manqué',
-        subtitle: `${state.percent}${NBSP}% du temps dans la cible`
-      }
+      // A yes or a no, and nothing to compute: the share of time stays with the operator.
+      return { title: state.passed ? 'Réussi' : 'Manqué' }
   }
 }
 
 /**
- * The gauge: quiet on the left, loud on the right. The band is the target, the needle is the
- * room's volume right now. Positions are handed to the stylesheet as numbers from 0 to 1.
+ * The gauge: a column, quiet at the bottom and loud at the top. Its colour says how the room
+ * is doing (green in the target, then yellow, orange and red as it leaves it); the same
+ * colours are painted, dimmed, along the whole column, so the target can be found before
+ * anyone makes a sound. Colour is never the only sign: the two edges of the target are
+ * marked, and the top of the column is either between them or not.
+ *
+ * Positions are handed to the stylesheet as numbers from 0 to 1.
  */
 function Gauge({ gauge }: { gauge: TargetGauge }): React.JSX.Element {
   const style = {
     '--level': gauge.level ?? 0,
     '--low': gauge.low,
-    '--high': gauge.high
+    '--high': gauge.high,
+    '--heat-colour': heatColour(gauge.heat),
+    '--scale': heatGradient(gauge.low, gauge.high, 'to top')
   } as CSSProperties
   return (
     <div
@@ -50,17 +52,20 @@ function Gauge({ gauge }: { gauge: TargetGauge }): React.JSX.Element {
       data-live={gauge.level !== null}
       style={style}
     >
+      <span className="target-gauge__end" aria-hidden="true">
+        Plus fort
+      </span>
       <div className="target-gauge__track">
-        <span className="target-gauge__fill" />
+        <span className="target-gauge__scale" />
+        <span className="target-gauge__fill" data-testid="target-display-fill" />
         <span className="target-gauge__band" data-testid="target-display-band" />
         <span className="target-gauge__needle" data-testid="target-display-needle">
           <span />
         </span>
       </div>
-      <div className="target-gauge__ends" aria-hidden="true">
-        <span>Moins fort</span>
-        <span>Plus fort</span>
-      </div>
+      <span className="target-gauge__end" aria-hidden="true">
+        Moins fort
+      </span>
     </div>
   )
 }
@@ -73,8 +78,8 @@ export default function TargetScreen({ state }: { state: TargetDisplayState }): 
   const durationMs = 'durationMs' in state ? state.durationMs : null
   return (
     // Not keyed by the phase, unlike the vote's screens: the gauge must live through the
-    // whole attempt, or its needle would jump back at each change of phase.
-    <div className="vote-display__screen target-screen">
+    // whole attempt, or its column would drop to nothing at each change of phase.
+    <div className="vote-display__screen target-screen" data-gauge={gauge !== null}>
       {/* The text is keyed by the phase: a new phase fades in. The seconds of the countdown
           change inside the same phase, so they do not fade. */}
       <div className="target-screen__text" key={state.phase}>
@@ -95,11 +100,6 @@ export default function TargetScreen({ state }: { state: TargetDisplayState }): 
           }
           aria-hidden="true"
         />
-        {text.subtitle && (
-          <p className="vote-display__subtitle" data-testid="vote-display-subtitle">
-            {text.subtitle}
-          </p>
-        )}
       </div>
       {gauge && <Gauge gauge={gauge} />}
     </div>

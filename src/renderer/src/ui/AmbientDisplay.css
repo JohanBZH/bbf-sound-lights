@@ -1,0 +1,37 @@
+/* "Ambiance" on the audience screen: one picture or one video over the whole window. The
+   stone of VoteDisplay.css is underneath, and is what shows when there is nothing to show. */
+
+.ambient-screen {
+  position: absolute;
+  inset: 0;
+}
+
+/* Hidden until it has a first image to show, then faded in: the same slow fade as every
+   change of screen, and never a picture appearing line by line. */
+.ambient-screen__media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* What a background shown whole leaves uncovered is black, like the bars around a film. */
+  background: #000;
+  opacity: 0;
+  transition: opacity 700ms ease-out;
+  /* The window toggles full screen on a double click: the click must reach it. */
+  pointer-events: none;
+}
+
+.ambient-screen[data-fit='contain'] .ambient-screen__media {
+  object-fit: contain;
+}
+
+.ambient-screen[data-shown='image'] .ambient-screen__media,
+.ambient-screen[data-shown='video'] .ambient-screen__media {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-screen__media {
+    transition: none;
+  }
+}

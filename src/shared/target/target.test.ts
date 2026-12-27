@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_TARGET_SETTINGS, type TargetSettings } from '../types/target'
 import {
+  bandHeat,
   gaugeOf,
   isInsideBand,
   levelPoints,
@@ -83,14 +84,44 @@ describe('levelPoints', () => {
   })
 })
 
+describe('bandHeat', () => {
+  const BAND = { low: 40, high: 60 }
+
+  it('is 0 everywhere in the band, edges included', () => {
+    expect(bandHeat(40, BAND)).toBe(0)
+    expect(bandHeat(50, BAND)).toBe(0)
+    expect(bandHeat(60, BAND)).toBe(0)
+  })
+
+  it('rises with the distance to the nearest edge, the same on both sides', () => {
+    expect(bandHeat(38, BAND)).toBeCloseTo(0.25)
+    expect(bandHeat(62, BAND)).toBeCloseTo(0.25)
+    expect(bandHeat(64, BAND)).toBeCloseTo(0.5)
+  })
+
+  it('is 1 from 8 points away, and no more beyond', () => {
+    expect(bandHeat(32, BAND)).toBe(1)
+    expect(bandHeat(68, BAND)).toBe(1)
+    expect(bandHeat(0, BAND)).toBe(1)
+    expect(bandHeat(140, BAND)).toBe(1)
+  })
+})
+
 describe('gaugeOf', () => {
   it('places the level and the band between 0 and 1', () => {
-    expect(gaugeOf(-30, SETTINGS, SCALE)).toEqual({ level: 0.5, low: 0.4, high: 0.6, inside: true })
+    expect(gaugeOf(-30, SETTINGS, SCALE)).toEqual({
+      level: 0.5,
+      low: 0.4,
+      high: 0.6,
+      inside: true,
+      heat: 0
+    })
     expect(gaugeOf(-40, SETTINGS, SCALE)).toEqual({
       level: 0.25,
       low: 0.4,
       high: 0.6,
-      inside: false
+      inside: false,
+      heat: 1
     })
   })
 
@@ -99,7 +130,8 @@ describe('gaugeOf', () => {
       level: null,
       low: 0.4,
       high: 0.6,
-      inside: false
+      inside: false,
+      heat: 0
     })
   })
 
@@ -109,6 +141,8 @@ describe('gaugeOf', () => {
     expect(gauge.level).toBe(1)
     expect(gauge.high).toBe(1)
     expect(gauge.inside).toBe(false)
+    // Drawn at the edge of the band, and still as far out as it is: 10 points above it.
+    expect(gauge.heat).toBe(1)
   })
 
   it('counts silence as inside a band that starts at the bottom of the scale', () => {

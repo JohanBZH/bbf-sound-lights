@@ -170,7 +170,21 @@ describe('handleMediaRequest', () => {
       expect((await ask(at('folder.wav'))).status).toBe(404)
     })
 
-    it('415 for anything that is not an audio format, whether it exists or not', async () => {
+    it('serves the pictures and videos of the audience screen, with their own type', async () => {
+      await writeFile(at('taverne.png'), content)
+      await writeFile(at('feu.webm'), content)
+      const picture = await ask(at('taverne.png'))
+      expect(picture.status).toBe(200)
+      expect(picture.headers.get('content-type')).toBe('image/png')
+      expect(await bodyOf(picture)).toEqual(content)
+      // A video is read like a track: a piece at a time.
+      const video = await askRange(at('feu.webm'), 'bytes=10-19')
+      expect(video.status).toBe(206)
+      expect(video.headers.get('content-type')).toBe('video/webm')
+      expect(await bodyOf(video)).toEqual(content.subarray(10, 20))
+    })
+
+    it('415 for anything the app neither plays nor shows, whether it exists or not', async () => {
       expect((await ask(at('notes.txt'))).status).toBe(415)
       expect((await ask('/etc/passwd')).status).toBe(415)
       expect((await ask(at('gone.txt'))).status).toBe(415)

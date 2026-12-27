@@ -1,7 +1,9 @@
 import type { Preset } from './preset'
 import type { Playlist } from './playlist'
 import type { LevelReport, MeterStatus, SoundcheckSettings, TakeResult, Vote } from './soundcheck'
-import type { AudienceDisplayState, TargetSettings } from './target'
+import type { TargetSettings } from './target'
+import type { AmbientSettings } from './ambient'
+import type { AudienceDisplayState } from './audience'
 
 export interface AppApi {
   getVersion(): Promise<string>
@@ -11,6 +13,8 @@ export interface AppApi {
   // Durations in seconds keyed by file path; unreadable files are absent from the result.
   getTrackDurations(filePaths: string[]): Promise<Record<string, number>>
   showOpenAudioFileDialog(): Promise<string[]>
+  // Pictures and videos for the audience screen's ambient background.
+  showOpenVisualFileDialog(): Promise<string[]>
   // Presets and playlists. Every call rejects with a message meant for the user when it
   // fails (invalid name, damaged file, name already taken).
   writePreset(name: string, preset: Preset): Promise<void>
@@ -47,8 +51,12 @@ export interface AppApi {
   // back inside their limits.
   getTargetSettings(): Promise<TargetSettings>
   setTargetSettings(settings: TargetSettings): Promise<TargetSettings>
+  // "Ambiance": same contract as the target's settings.
+  getAmbientSettings(): Promise<AmbientSettings>
+  setAmbientSettings(settings: AmbientSettings): Promise<AmbientSettings>
   // Audience display window, opened by the operator and fed the latest screen to show: the
-  // vote's or the target's (the "vote" in these names dates from when it only showed votes).
+  // vote's, the target's or an ambient background (the "vote" in these names dates from when
+  // it only showed votes).
   openVoteDisplay(): Promise<void>
   closeVoteDisplay(): Promise<void>
   toggleVoteDisplayFrameless(): Promise<void>

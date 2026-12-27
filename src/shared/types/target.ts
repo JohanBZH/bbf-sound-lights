@@ -1,8 +1,6 @@
 // "Cible": the public is shown a gauge with its own volume and a target band, and tries to
 // hold its volume inside the band. Shared between main (settings file), preload and renderer.
 
-import type { VoteDisplayState } from './soundcheck'
-
 export interface TargetSettings {
   // Middle of the target band, on the 0 to 100 scale of the sound meter.
   centre: number
@@ -38,13 +36,21 @@ export interface TargetResult {
   passed: boolean
 }
 
-// What the gauge shows, each value from 0 (left end) to 1 (right end).
+// Outside the band the gauge turns from green to red, through yellow and orange. This is how
+// far from the band's edge it is fully red, in points of the scale: 8 points are 3.2 dB on the
+// default scale, a difference a room hears clearly.
+export const TARGET_FADE_POINTS = 8
+
+// What the gauge shows. Positions go from 0 (the quiet end) to 1 (the loud end).
 export interface TargetGauge {
   // null: no level to show (before the attempt, or no measurement yet).
   level: number | null
   low: number
   high: number
   inside: boolean
+  // How far the level is from the band: 0 inside it, 1 at TARGET_FADE_POINTS from its nearest
+  // edge and beyond. It sets the gauge's colour. 0 when there is no level.
+  heat: number
 }
 
 export type TargetDisplayState =
@@ -55,11 +61,5 @@ export type TargetDisplayState =
   | { phase: 'target-countdown'; gauge: TargetGauge; secondsLeft: number }
   // The measured period.
   | { phase: 'target-recording'; gauge: TargetGauge; durationMs: number }
-  | { phase: 'target-result'; passed: boolean; percent: number }
-
-// Everything the audience window can be asked to show.
-export type AudienceDisplayState = VoteDisplayState | TargetDisplayState
-
-export function isTargetDisplayState(state: AudienceDisplayState): state is TargetDisplayState {
-  return state.phase.startsWith('target-')
-}
+  // A yes or a no. The share of time behind it stays with the operator.
+  | { phase: 'target-result'; passed: boolean }

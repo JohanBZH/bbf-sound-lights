@@ -7,6 +7,7 @@ const api: AppApi = {
   findMissingFiles: () => Promise.resolve([]),
   getTrackDurations: () => Promise.resolve({}),
   showOpenAudioFileDialog: () => Promise.resolve([]),
+  showOpenVisualFileDialog: () => Promise.resolve([]),
   writePreset: () => Promise.resolve(),
   readPreset: () => Promise.resolve(null),
   listPresets: () => Promise.resolve([]),
@@ -39,6 +40,8 @@ const api: AppApi = {
       passPercent: 60
     }),
   setTargetSettings: (settings) => Promise.resolve(settings),
+  getAmbientSettings: () => Promise.resolve({ items: [], selectedId: null, fit: 'cover' }),
+  setAmbientSettings: (settings) => Promise.resolve(settings),
   openVoteDisplay: () => Promise.resolve(),
   closeVoteDisplay: () => Promise.resolve(),
   toggleVoteDisplayFrameless: () => Promise.resolve(),

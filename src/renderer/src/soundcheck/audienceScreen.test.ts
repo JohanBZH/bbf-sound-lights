@@ -5,12 +5,12 @@ import {
   resetAudienceScreen,
   showOnAudienceScreen
 } from './audienceScreen'
-import type { AudienceDisplayState } from '../../../shared/types/target'
+import type { AudienceDisplayState } from '../../../shared/types/audience'
 
 const VOTE: AudienceDisplayState = { phase: 'ready', labels: ['Pizza', 'Sushi'] }
 const TARGET: AudienceDisplayState = {
   phase: 'target-ready',
-  gauge: { level: null, low: 0.4, high: 0.6, inside: false }
+  gauge: { level: null, low: 0.4, high: 0.6, inside: false, heat: 0 }
 }
 
 let updateVoteDisplay: ReturnType<typeof vi.fn>
