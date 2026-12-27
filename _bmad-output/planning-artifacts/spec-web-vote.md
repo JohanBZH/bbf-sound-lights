@@ -104,7 +104,8 @@ Room
 
 Questions
 
-- WR4. A question has a text and 2 to 6 options.
+- WR4. A question has a text of at most 200 characters and 2 to 6 options of at most 60
+  characters each, all different.
 - WR5. A question goes: proposed (by the MC) or written (by the admin), waiting list, open,
   closed. Side exits: rejected, cancelled. One question open at a time. The diagram "Life of a
   question" shows every transition.
@@ -392,7 +393,8 @@ The machine
 
 ## 10. Building it in Go
 
-Go's current release is 1.27.5 (2026-12-04). It is not installed on your laptop yet; Docker is.
+Go's current release is 1.27.5 (2026-12-04). The laptop has 1.26.8, from the distribution's
+package; the module asks for 1.26 or later, and the container is built with the current release.
 
 ### 10.1 Layout
 
