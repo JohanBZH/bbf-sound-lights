@@ -1,0 +1,247 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math/big"
+	"time"
+
+	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/vote"
+)
+
+// Room is one evening's show.
+type Room struct {
+	ID        int64
+	Name      string
+	Code      string // six digits, what spectators type to get in
+	Open      bool
+	Limit     int   // how many browsers may join
+	Version   int64 // goes up at every change the phones must show
+	CreatedAt time.Time
+	ClosedAt  time.Time // the zero time while the room is open
+}
+
+const roomColumns = "id, name, code, status, max_participants, state_version, created_at, closed_at"
+
+func scanRoom(row scanner) (Room, error) {
+	var (
+		r       Room
+		status  string
+		created int64
+		closed  sql.NullInt64 // a column that may hold NULL needs a type that can say so
+	)
+	err := row.Scan(&r.ID, &r.Name, &r.Code, &status, &r.Limit, &r.Version, &created, &closed)
+	if err != nil {
+		return Room{}, err
+	}
+	r.Open = status == "open"
+	r.CreatedAt = fromUnix(created)
+	if closed.Valid {
+		r.ClosedAt = fromUnix(closed.Int64)
+	}
+	return r, nil
+}
+
+// openRoom returns the room that is open, or ErrNoRoom.
+func openRoom(ctx context.Context, q querier) (Room, error) {
+	row := q.QueryRowContext(ctx, "SELECT "+roomColumns+" FROM room WHERE status = 'open'")
+	r, err := scanRoom(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Room{}, ErrNoRoom
+	}
+	return r, err
+}
+
+// newCode draws six digits. It uses the operating system's source of randomness, so the next
+// code cannot be worked out from earlier ones, and rand.Int, so every code is equally likely.
+func newCode() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", fmt.Errorf("draw a room code: %w", err)
+	}
+	return fmt.Sprintf("%06d", n), nil
+}
+
+// OpenRoom starts a show. It refuses with ErrRoomAlreadyOpen while another room is open, and
+// with vote.ErrLimitRange when limit is out of bounds.
+func (s *Store) OpenRoom(ctx context.Context, name string, limit int) (Room, error) {
+	if err := vote.CheckLimit(limit); err != nil {
+		return Room{}, err
+	}
+	code, err := newCode()
+	if err != nil {
+		return Room{}, err
+	}
+
+	var room Room
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		_, err := openRoom(ctx, tx)
+		if err == nil {
+			return ErrRoomAlreadyOpen
+		}
+		if !errors.Is(err, ErrNoRoom) {
+			return err
+		}
+
+		now := s.Now().Unix()
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO room (name, code, status, max_participants, created_at, last_activity_at)
+			 VALUES (?, ?, 'open', ?, ?, ?)`,
+			name, code, limit, now, now)
+		if err != nil {
+			return fmt.Errorf("insert room: %w", err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		room, err = scanRoom(tx.QueryRowContext(ctx,
+			"SELECT "+roomColumns+" FROM room WHERE id = ?", id))
+		return err
+	})
+	return room, err
+}
+
+// CurrentRoom returns the open room, or ErrNoRoom.
+func (s *Store) CurrentRoom(ctx context.Context) (Room, error) {
+	return openRoom(ctx, s.db)
+}
+
+// SetLimit changes the audience limit of the open room. Lowering it under the number of
+// browsers already in throws nobody out; it only stops newcomers (see vote.CheckJoin).
+func (s *Store) SetLimit(ctx context.Context, roomID int64, limit int) error {
+	if err := vote.CheckLimit(limit); err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE room SET max_participants = ? WHERE id = ? AND status = 'open'", limit, roomID)
+	if err != nil {
+		return fmt.Errorf("set limit: %w", err)
+	}
+	// The WHERE clause is the check: when it matched no row, the room is not the open one.
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNoRoom
+	}
+	return nil
+}
+
+// Join lets a browser into the open room. Joining again is allowed and changes nothing.
+// It refuses with ErrWrongCode, or with vote.ErrRoomFull.
+//
+// The count, the rule and the insert sit in one transaction. If they did not, two phones
+// arriving together could both read "149 of 150" and both get in.
+func (s *Store) Join(ctx context.Context, code string, token TokenHash) (Room, error) {
+	var room Room
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		r, err := openRoom(ctx, tx)
+		if errors.Is(err, ErrNoRoom) || (err == nil && r.Code != code) {
+			// One answer for "no room" and "not this code": a stranger trying codes
+			// learns nothing about whether a show is running.
+			return ErrWrongCode
+		}
+		if err != nil {
+			return err
+		}
+
+		in, err := isParticipant(ctx, tx, r.ID, token)
+		if err != nil {
+			return err
+		}
+		count, err := countParticipants(ctx, tx, r.ID)
+		if err != nil {
+			return err
+		}
+		if err := vote.CheckJoin(in, count, r.Limit); err != nil {
+			return err
+		}
+		if !in {
+			_, err := tx.ExecContext(ctx,
+				"INSERT INTO participant (room, token_hash, joined_at) VALUES (?, ?, ?)",
+				r.ID, string(token), s.Now().Unix())
+			if err != nil {
+				return fmt.Errorf("insert participant: %w", err)
+			}
+		}
+		room = r
+		return nil
+	})
+	return room, err
+}
+
+// Participants returns how many browsers joined the room.
+func (s *Store) Participants(ctx context.Context, roomID int64) (int, error) {
+	return countParticipants(ctx, s.db, roomID)
+}
+
+func countParticipants(ctx context.Context, q querier, roomID int64) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM participant WHERE room = ?", roomID).Scan(&n)
+	return n, err
+}
+
+func isParticipant(ctx context.Context, q querier, roomID int64, token TokenHash) (bool, error) {
+	var in bool
+	err := q.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM participant WHERE room = ? AND token_hash = ?)",
+		roomID, string(token)).Scan(&in)
+	return in, err
+}
+
+// CloseRoom ends the show: a question still open is closed with its result, then the rows
+// that tie a browser to its votes are deleted. The questions keep their counts and outcomes.
+func (s *Store) CloseRoom(ctx context.Context, roomID int64) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		r, err := openRoom(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if r.ID != roomID {
+			return ErrNoRoom
+		}
+
+		// The order matters: the counts must be copied into the question before the votes
+		// they are computed from are deleted.
+		var open int64
+		err = tx.QueryRowContext(ctx,
+			"SELECT id FROM question WHERE status = 'open' AND room = ?", roomID).Scan(&open)
+		switch {
+		case err == nil:
+			if _, err := s.finish(ctx, tx, open, vote.Close); err != nil {
+				return err
+			}
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx,
+			"DELETE FROM vote WHERE question IN (SELECT id FROM question WHERE room = ?)", roomID)
+		if err != nil {
+			return fmt.Errorf("delete votes: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM participant WHERE room = ?", roomID); err != nil {
+			return fmt.Errorf("delete participants: %w", err)
+		}
+
+		now := s.Now().Unix()
+		_, err = tx.ExecContext(ctx,
+			`UPDATE room
+			 SET status = 'closed', closed_at = ?, last_activity_at = ?,
+			     state_version = state_version + 1
+			 WHERE id = ?`, now, now, roomID)
+		return err
+	})
+}
+
+// bump records that the public state of the room changed.
+func (s *Store) bump(ctx context.Context, tx *sql.Tx, roomID int64) error {
+	_, err := tx.ExecContext(ctx,
+		"UPDATE room SET state_version = state_version + 1, last_activity_at = ? WHERE id = ?",
+		s.Now().Unix(), roomID)
+	return err
+}

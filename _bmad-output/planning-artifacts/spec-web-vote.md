@@ -27,7 +27,7 @@ Decided by you on 2026-12-27:
 | Language               | Go                                                                                                                                                     |
 | Server                 | an old machine at home, reached today over SSH and WireGuard                                                                                           |
 | Audience               | 50 to 150 spectators at once                                                                                                                           |
-| Domain                 | none yet, one will be bought                                                                                                                           |
+| Domain                 | `missgameever.fun`, bought at Hostinger on 2026-12-27 (section 11.9)                                                                                   |
 | Network for the public | mobile data; the N300 stays reserved for the lights                                                                                                    |
 | Result rule (W7)       | "ex æquo" only on an exact tie; a single vote decides                                                                                                  |
 | Observability (W13)    | a small metrics dashboard; Scalar to document and try the endpoints                                                                                    |
@@ -458,7 +458,17 @@ invisible, so the Go one is chosen for the simpler build. Medium confidence; the
 import line.
 
 SQLite allows one writer at a time. The service opens it in write-ahead-log mode, sets a
-timeout for a busy database, and sends all writes through a single connection.
+timeout for a busy database, and uses a single connection for everything, reads included: Go
+queues the callers itself and no request ever meets a locked database. Giving reads a pool of
+their own is the next move if the load test of section 9 asks for it. A commit waits for the
+disk to confirm the write (`synchronous = FULL`), which is what makes WR15 hold across a power
+cut and costs one disk flush per vote; the same load test, run on the home machine, says
+whether its disk keeps up.
+
+The tables are created and changed by numbered migration files compiled into the binary and
+applied at start, each in its own transaction; the file records how many were applied. A
+deployed migration is never edited. A binary that meets a database newer than it knows refuses
+to start.
 
 ### 10.4 Pages
 
@@ -620,7 +630,8 @@ Costs:
    from any registrar and, at that registrar, replace the name servers by the two Cloudflare
    gives you. Every DNS record of that domain is then managed at Cloudflare, on the free plan.
    Keeping the DNS elsewhere and pointing a single name at Cloudflare exists, and is reserved
-   to its Business plan. Simplest: a domain bought only for this service.
+   to its Business plan. Simplest: a domain bought only for this service, which is the case
+   of `missgameever.fun` (section 11.9).
 3. One more dependency during a show: an incident at Cloudflare, or a problem with your
    account, stops the vote.
 4. The event stream needs care: declared as an event stream so the tunnel does not hold it
@@ -765,6 +776,42 @@ Consequences:
 The cost is that the admin path depends on your WireGuard reaching home, as your disk does
 today, and that it is a second thing to check before a show.
 
+### 11.9 The domain: `missgameever.fun`
+
+Bought at Hostinger on 2026-12-27. Hostinger stays the registrar: it is where the domain is
+renewed and where its name servers are declared. Everything else moves to Cloudflare.
+
+The address of the service is the bare domain, `https://missgameever.fun`, for the three roles.
+This is a recommendation, with medium confidence: it is the shortest thing a spectator can type
+when the QR code does not scan. The alternative is a name under it, such as
+`vote.missgameever.fun`, which keeps the bare domain free for a page about the show. Changing
+later costs little: QR codes are made per room, and the only loss is that remembered devices
+sign in once more. To settle at step 9.
+
+The domain is configuration, never code. The service reads its public address from its
+environment (for the link inside the QR code, the origin check of section 8 and the cookies),
+so the same binary runs on `localhost` during development and in the tests.
+
+To do once, before step 9 of section 16, in this order:
+
+1. Create a Cloudflare account and add `missgameever.fun` to it, on the free plan. Cloudflare
+   shows two name servers.
+2. At Hostinger, if DNSSEC is switched on for the domain, switch it off first. Left on, it
+   keeps pointing at Hostinger's keys and the domain stops resolving after the next step.
+3. At Hostinger, replace the domain's name servers by the two from Cloudflare.
+4. Wait until Cloudflare shows the domain as active: usually within the hour, up to a day or
+   two.
+5. At Cloudflare, remove the records imported from Hostinger that point to its parking page.
+   The record for the service is created by the tunnel itself at step 9.
+6. Optional and worth five minutes: the domain sends no mail, so say so with two TXT records
+   (an SPF record `v=spf1 -all` on the domain and a DMARC record `v=DMARC1; p=reject` on
+   `_dmarc`). Nobody can then send mail that passes for it.
+
+Not checked: the exact names of these screens at Hostinger, and the renewal price of a `.fun`
+domain, which is often several times the first year's. Look at it before the first renewal,
+and switch automatic renewal on or set a reminder: a domain that lapses takes the service with
+it.
+
 ## 12. Packaging and deployment
 
 A Docker container, decided. The image is built in two stages: one compiles the binary, the
@@ -780,8 +827,10 @@ its documented behaviour is to pass an event stream through, reports of exceptio
 its configuration would say so explicitly.
 
 Deployment is one script run by hand from your laptop: build the image for the server's
-processor, send it over SSH, start it, call `/healthz`, and go back to the previous image if
-the check fails. Configuration and secrets (the tunnel's token, the path of the database) come
+processor, send it over SSH, copy the database file, start the new image, call `/healthz`,
+and go back to the previous image if the check fails. The copy matters: a new version may
+migrate the database at start, and the previous version refuses a database newer than itself
+(section 10.3), so going back means putting the copy back too. Configuration and secrets (the tunnel's token, the path of the database) come
 from the environment and are never committed. The first admin account is created once by a
 command inside the container. A nightly copy of the database file is the backup; it now holds
 the history as well as the waiting list.
@@ -809,8 +858,8 @@ acknowledged vote is lost.
 
 ### 14.1 Needed for a first working version
 
-- A domain name: about 7 to 15 EUR a year for a common extension (from memory, not checked
-  today; check the renewal price, which is often higher than the first year).
+- The domain name, `missgameever.fun`: bought. Its renewal price is the only recurring cost
+  of the service, and is not checked here (section 11.9).
 - Nothing else: Cloudflare's tunnel is on its free plan (to confirm on the day you sign up).
 
 ### 14.2 Can wait
@@ -824,8 +873,9 @@ acknowledged vote is lost.
 
 ## 15. Still open
 
-Nothing structural. To do on your side before step 9 of section 16: buy the domain, create a
-Cloudflare account, and point the domain's name servers to it (section 11.3).
+Nothing structural. The domain is bought. To do on your side before step 9 of section 16:
+create a Cloudflare account and point the domain's name servers to it, following the six steps
+of section 11.9.
 
 Questions only you can answer; none blocks the first steps of section 16:
 
@@ -850,7 +900,7 @@ Each step ends with something that runs and is tested.
 6. The MC page and the proposals.
 7. Metrics and the status page; the Scalar page; the test that compares routes and document.
 8. Hardening: limits, headers, sizes, graceful shutdown.
-9. The container, the Compose file, the path chosen in section 11, the first deployment.
+9. The container, the Compose file, the tunnel to `missgameever.fun`, the first deployment.
 10. The load test through the real path, then a rehearsal with ten real phones on mobile data.
 11. The admin panel in the desktop app.
 
@@ -884,7 +934,7 @@ Read on 2026-12-27 unless noted. Prices are snapshots, not quotes.
   and https://github.com/cvilsmeier/go-sqlite-bench/blob/master/README.md
 
 Not verified: that Cloudflare's free plan still includes tunnels on the day you sign up, and
-its exact idle limit; the price of a domain; your home line (address of its own or shared, how
+its exact idle limit; the renewal price of the domain; your home line (address of its own or shared, how
 stable); the idle power of your machine and your electricity price, both assumed in 11.4; that
 a remembered session really lasts 90 days on your iPad (the sources say it should, since the
 cookie is set by the server; sign in, wait more than a week, look); the size and exact file of

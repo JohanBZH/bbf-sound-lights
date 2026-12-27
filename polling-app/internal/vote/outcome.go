@@ -10,11 +10,16 @@ const (
 )
 
 // Outcome is the result of a closed question (WR12).
+//
+// The text between backquotes after each field is a struct tag: a note that other packages can
+// read. encoding/json uses it for the name of the field in JSON, both in the database and,
+// later, in what the MC's page receives.
 type Outcome struct {
-	Kind Kind
+	Kind Kind `json:"kind"`
 	// Leaders holds the indexes of the options with the highest count, in the order of the
-	// options: exactly one for a Winner, two or more for a Tie, none for NoVote.
-	Leaders []int
+	// options: exactly one for a Winner, two or more for a Tie, none for NoVote. It is never
+	// nil, so that it is written as [] in JSON and not as null.
+	Leaders []int `json:"leaders"`
 }
 
 // Decide turns the counts of a question, one per option, into its outcome.
@@ -29,10 +34,10 @@ func Decide(counts []int) Outcome {
 		}
 	}
 	if best == 0 {
-		return Outcome{Kind: NoVote}
+		return Outcome{Kind: NoVote, Leaders: []int{}}
 	}
 
-	var leaders []int
+	leaders := []int{}
 	for i, c := range counts {
 		if c == best {
 			leaders = append(leaders, i)
