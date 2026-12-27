@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "One question, from proposal to result",
+    "locale": "en",
+    "output": "docs/web-vote-diagrams/sequence.html",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    { "id": "mc", "type": "frontend", "icon": "person", "label": "MC", "sublabel": "tablet, signed in" },
+    { "id": "admin", "type": "frontend", "label": "Admin", "sublabel": "web page or desktop" },
+    { "id": "phone", "type": "frontend", "icon": "mobile", "label": "Phone", "sublabel": "one of 150 spectators" },
+    { "id": "api", "type": "backend", "label": "Go service", "sublabel": "rules, hub, HTTP" },
+    { "id": "db", "type": "database", "label": "SQLite", "sublabel": "one write connection" }
+  ],
+  "segments": [
+    { "from": 166, "to": 326, "label": "Prepare" },
+    { "from": 336, "to": 480, "label": "Ask" },
+    { "from": 490, "to": 680, "label": "Vote" },
+    { "from": 690, "to": 860, "label": "Close" }
+  ],
+  "messages": [
+    { "id": "propose", "from": "mc", "to": "api", "y": 182, "label": "Propose a question", "variant": "default" },
+    { "id": "store-proposal", "from": "api", "to": "db", "y": 210, "label": "Insert as proposed", "variant": "default" },
+    { "id": "tell-admin", "from": "api", "to": "admin", "y": 238, "label": "Event: new proposal", "variant": "dashed" },
+    { "id": "accept", "from": "admin", "to": "api", "y": 266, "label": "Accept, maybe edited", "variant": "default", "note": "The question joins the waiting list." },
+    { "id": "push", "from": "admin", "to": "api", "y": 352, "label": "Push the question", "variant": "emphasis", "detail": "Refused while another question is open." },
+    { "id": "open", "from": "api", "to": "db", "y": 380, "label": "Open it, version + 1", "variant": "emphasis" },
+    { "id": "event-open", "from": "api", "to": "phone", "y": 408, "label": "Event: new version", "variant": "dashed", "detail": "The event carries the version number only." },
+    { "id": "get-state", "from": "phone", "to": "api", "y": 436, "label": "GET /api/state", "variant": "default" },
+    { "id": "state", "from": "api", "to": "phone", "y": 464, "label": "Question and options", "variant": "return" },
+    { "id": "vote", "from": "phone", "to": "api", "y": 506, "label": "POST /api/vote", "variant": "emphasis" },
+    { "id": "upsert", "from": "api", "to": "db", "y": 534, "label": "Upsert (question, token)", "variant": "emphasis", "note": "Same phone again: same row. A retry or a change of mind is harmless." },
+    { "id": "recorded", "from": "api", "to": "phone", "y": 610, "label": "200, recorded", "variant": "return" },
+    { "id": "counts-mc", "from": "api", "to": "mc", "y": 638, "label": "Event: counts", "variant": "dashed" },
+    { "id": "counts-admin", "from": "api", "to": "admin", "y": 666, "label": "Event: counts", "variant": "dashed" },
+    { "id": "close", "from": "admin", "to": "api", "y": 706, "label": "Close the question", "variant": "emphasis" },
+    { "id": "freeze", "from": "api", "to": "db", "y": 734, "label": "Freeze counts and outcome", "variant": "default", "detail": "One transaction: status closed, counts copied into the result, outcome computed (a choice, or ex aequo on an exact tie)." },
+    { "id": "event-closed", "from": "api", "to": "phone", "y": 762, "label": "Event: closed", "variant": "dashed" },
+    { "id": "outcome", "from": "api", "to": "mc", "y": 790, "label": "Choice, or ex aequo", "variant": "dashed" },
+    { "id": "late-vote", "from": "phone", "to": "api", "y": 818, "label": "Late vote", "variant": "default" },
+    { "id": "refused", "from": "api", "to": "phone", "y": 846, "label": "409, vote is closed", "variant": "return" }
+  ],
+  "activations": [
+    { "participant": "api", "from": 436, "to": 464, "type": "backend" },
+    { "participant": "api", "from": 506, "to": 610, "type": "backend" },
+    { "participant": "db", "from": 534, "to": 550, "type": "database" },
+    { "participant": "api", "from": 706, "to": 740, "type": "backend" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Why fetch after the event", "items": ["An event only says the version changed.", "A phone that slept, reloaded or just arrived takes the same path: fetch the state, draw it."] },
+    { "dot": "rose", "title": "After closing", "items": ["A late vote gets 409 and the phone says the vote is closed.", "Spectators never receive counts or the outcome."] }
+  ]
+}

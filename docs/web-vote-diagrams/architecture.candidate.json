@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Web vote: proposed architecture (home machine behind a Cloudflare Tunnel)",
+    "locale": "en",
+    "output": "docs/web-vote-diagrams/architecture.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "phones", "type": "frontend", "icon": "mobile", "label": "Spectator phones", "sublabel": "up to 150, on mobile data", "detail": "Plain page, no account. A random token kept in the browser makes one vote per phone per question." },
+    { "id": "mc", "type": "frontend", "icon": "person", "label": "MC device", "sublabel": "Android phone or iPad", "detail": "Signs in once with the MC account; the device can be remembered for 90 days. Sees counts live, proposes questions." },
+    { "id": "adminweb", "type": "frontend", "label": "Admin web page", "sublabel": "any browser, the fallback", "detail": "Same JSON API as the desktop panel. Used to test the service alone, to manage accounts and devices, and when the show computer has no internet." },
+    { "id": "desktop", "type": "frontend", "icon": "terminal", "label": "Desktop app", "sublabel": "admin panel, second step", "detail": "Electron main process calls the admin API with a device token kept in the system keychain. Needs internet on the show computer." },
+    { "id": "edge", "type": "cloud", "icon": "globe", "label": "Cloudflare edge", "sublabel": "ends HTTPS, hides home address", "detail": "Holds the certificate, so it can read the traffic. Cuts a stream that stays silent for about 100 seconds, hence the 20-second heartbeat." },
+    { "id": "cfd", "type": "security", "icon": "gateway", "label": "cloudflared", "sublabel": "container, dials out only", "detail": "Opens the tunnel from inside the home network. The home router forwards no port for this service." },
+    { "id": "http", "type": "backend", "label": "HTTP layer", "sublabel": "routes, sign-in, limits, pages", "detail": "Go standard library router. Checks who is asking on every write, caps sizes and rates, serves the embedded pages, the OpenAPI document and the Scalar reference." },
+    { "id": "rules", "type": "backend", "icon": "decision", "label": "Vote rules", "sublabel": "pure functions, no I/O", "detail": "Question life cycle, counting, exact-tie rule, participant cap. Written and tested first." },
+    { "id": "hub", "type": "messagebus", "label": "Event hub", "sublabel": "one channel per open stream", "detail": "A goroutine per open event stream waits on a channel. A change of state is a send to all of them; a phone that leaves cancels its request context." },
+    { "id": "metrics", "type": "backend", "icon": "chart", "label": "Metrics", "sublabel": "counters kept in memory", "detail": "Open streams, votes per minute, request errors, response times, database size. Read by the admin dashboard." },
+    { "id": "db", "type": "database", "label": "SQLite file", "sublabel": "WAL, one write connection", "detail": "Accounts, device sessions, rooms, questions, frozen results, and votes while a room is open. A Docker volume, copied every night." }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Home machine, Docker Compose", "wraps": ["cfd", "http", "rules", "hub", "metrics", "db"] },
+    { "kind": "security-group", "label": "App container, no published port", "wraps": ["http", "rules", "hub", "metrics"] }
+  ],
+  "connections": [
+    { "id": "phones-edge", "from": "phones", "to": "edge", "label": "Join, vote, event stream", "variant": "emphasis" },
+    { "id": "mc-edge", "from": "mc", "to": "edge", "label": "Results, proposals", "variant": "security", "detail": "MC account, session cookie." },
+    { "id": "adminweb-edge", "from": "adminweb", "to": "edge", "label": "Admin API, cookie", "variant": "security" },
+    { "id": "desktop-edge", "from": "desktop", "to": "edge", "label": "Admin API, device token", "variant": "security" },
+    { "id": "cfd-edge", "from": "cfd", "to": "edge", "label": "Opens the tunnel", "variant": "dashed", "detail": "Outbound connection started at home and kept open." },
+    { "id": "edge-cfd", "from": "edge", "to": "cfd", "label": "Relays requests", "variant": "emphasis" },
+    { "id": "cfd-http", "from": "cfd", "to": "http", "label": "Plain HTTP, Docker network", "variant": "emphasis" },
+    { "id": "http-rules", "from": "http", "to": "rules", "label": "May this happen?" },
+    { "id": "http-db", "from": "http", "to": "db", "label": "Votes, questions", "variant": "emphasis" },
+    { "id": "http-hub", "from": "http", "to": "hub", "label": "State changed", "variant": "dashed" },
+    { "id": "hub-http", "from": "hub", "to": "http", "label": "Wakes every stream", "variant": "dashed" },
+    { "id": "http-metrics", "from": "http", "to": "metrics", "label": "Counts each request" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Who opens the connection", "items": ["cloudflared dials out; nothing at home accepts a connection from the internet.", "Each phone keeps one response open. The service writes a line at every change, and a comment every 20 seconds."] },
+    { "dot": "emerald", "title": "What is kept", "items": ["Accounts, questions and frozen results stay in SQLite.", "Per-phone votes are deleted when the room closes."] },
+    { "dot": "amber", "title": "Option A instead", "items": ["The router forwards 80 and 443 to Caddy on the home machine.", "Caddy replaces Cloudflare and cloudflared; the service does not change."] }
+  ]
+}
