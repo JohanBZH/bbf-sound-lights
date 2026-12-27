@@ -1,6 +1,7 @@
 # BBF Sound & Lights
 
 A DJ sample-trigger desktop app for the Hercules DJControl Instinct controller. Two independent decks, each with mode-switchable pad banks (Sampler / Loop / Hotcue / Effect) plus a live playlist queue per channel, mixed through a shared channel/EQ/crossfader chain.
+Evolutions are set as a global animation tool for small live events.
 
 ## Stack
 
@@ -11,6 +12,16 @@ Rust integration through napi-rs.
 ## Prerequisite
 
 npm / rust
+
+The soundcheck level meter is a native Rust addon (`audio-input/`, napi-rs + cpal). Build it once,
+and again after any change under `audio-input/src`:
+
+```bash
+npm run build:audio
+cd audio-input && cargo test   # DSP unit tests
+```
+
+Without the binary the app still runs; the meter just reports itself unavailable.
 
 ## Development
 

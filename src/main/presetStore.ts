@@ -1,55 +1,20 @@
-import { promises as fs } from 'fs'
-import { join } from 'path'
 import type { Preset } from '../shared/types/preset'
+import { normalizePreset } from '../shared/presetFormat'
+import { createNamedJsonStore } from './namedJsonStore'
 
-// AD-6: presets are JSON files under app.getPath('userData')/presets/*.json, read/written
-// only by the main process. These functions are directory-parameterized (not hardcoded to
-// app.getPath) specifically so they're unit-testable against a real temp directory without
-// a running Electron app -- the ipcMain.handle registration in index.ts is the only place
-// that supplies the real userData-based path.
+// Presets are JSON files under userData/presets/. See namedJsonStore.ts for what every
+// operation guarantees (safe names, atomic writes, one operation at a time per file).
 
-function presetFilePath(presetsDir: string, name: string): string {
-  return join(presetsDir, `${name}.json`)
-}
+const store = createNamedJsonStore<Preset>({
+  kind: 'preset',
+  // A preset is completed in memory on every read (missing pads and mixer fields get their
+  // defaults), but the file is left as it was: nothing needs the gaps filled on disk.
+  normalize: (raw) => ({ value: normalizePreset(raw), migrated: false })
+})
 
-export async function writePreset(presetsDir: string, name: string, preset: Preset): Promise<void> {
-  await fs.mkdir(presetsDir, { recursive: true })
-  await fs.writeFile(presetFilePath(presetsDir, name), JSON.stringify(preset, null, 2), 'utf-8')
-}
-
-export async function readPreset(presetsDir: string, name: string): Promise<Preset | null> {
-  try {
-    const raw = await fs.readFile(presetFilePath(presetsDir, name), 'utf-8')
-    return JSON.parse(raw) as Preset
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return null
-    }
-    throw error
-  }
-}
-
-export async function deletePreset(presetsDir: string, name: string): Promise<void> {
-  try {
-    await fs.unlink(presetFilePath(presetsDir, name))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return
-    }
-    throw error
-  }
-}
-
-export async function listPresets(presetsDir: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(presetsDir, { withFileTypes: true })
-    return entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
-      .map((entry) => entry.name.slice(0, -'.json'.length))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return []
-    }
-    throw error
-  }
-}
+export const writePreset = store.write
+/** Always a complete preset: see normalizePreset for how gaps in an old file are filled. */
+export const readPreset = store.read
+export const deletePreset = store.remove
+export const listPresets = store.list
+export const renamePreset = store.rename

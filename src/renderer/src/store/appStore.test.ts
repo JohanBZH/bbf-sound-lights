@@ -203,18 +203,20 @@ describe('appStore', () => {
     expect(useAppStore.getState().mixer.crossfader).toBe(0.1)
   })
 
-  it('starts both decks in sampler mode', () => {
+  // The bank the controller powers up in, and the one the screen shows: the LED scheduler
+  // lights the pads of the store's mode, so starting elsewhere lit pads nobody can see.
+  it('starts both decks in the loop bank', () => {
     const state = useAppStore.getState()
 
-    expect(state.deck1Mode).toBe('sampler')
-    expect(state.deck2Mode).toBe('sampler')
+    expect(state.deck1Mode).toBe('loop')
+    expect(state.deck2Mode).toBe('loop')
   })
 
   it('setDeckMode updates only the given deck', () => {
-    useAppStore.getState().setDeckMode(1, 'loop')
+    useAppStore.getState().setDeckMode(1, 'hotcue')
 
-    expect(useAppStore.getState().deck1Mode).toBe('loop')
-    expect(useAppStore.getState().deck2Mode).toBe('sampler')
+    expect(useAppStore.getState().deck1Mode).toBe('hotcue')
+    expect(useAppStore.getState().deck2Mode).toBe('loop')
   })
 
   it('setDeckMode on deck 2 does not affect deck 1', () => {
@@ -383,7 +385,7 @@ describe('appStore', () => {
       .getState()
       .loadQueueTracks(1, [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }])
 
-    expect(useAppStore.getState().queue1).toEqual({
+    expect(useAppStore.getState().queue1).toMatchObject({
       tracks: [{ filePath: '/music/a.mp3' }, { filePath: '/music/b.mp3' }],
       focusIndex: null,
       playingIndex: null,
@@ -398,7 +400,7 @@ describe('appStore', () => {
 
     useAppStore.getState().loadQueueTracks(1, [{ filePath: '/music/a.mp3' }])
 
-    expect(useAppStore.getState().queue2.tracks).toEqual([{ filePath: '/music/z.mp3' }])
+    expect(useAppStore.getState().queue2.tracks).toMatchObject([{ filePath: '/music/z.mp3' }])
   })
 
   it('addQueueTrack appends to the end of a channel queue', () => {
@@ -406,7 +408,7 @@ describe('appStore', () => {
 
     useAppStore.getState().addQueueTrack(1, '/music/b.mp3')
 
-    expect(useAppStore.getState().queue1.tracks).toEqual([
+    expect(useAppStore.getState().queue1.tracks).toMatchObject([
       { filePath: '/music/a.mp3' },
       { filePath: '/music/b.mp3' }
     ])
@@ -423,7 +425,7 @@ describe('appStore', () => {
 
     useAppStore.getState().removeQueueTrack(1, 1)
 
-    expect(useAppStore.getState().queue1.tracks).toEqual([
+    expect(useAppStore.getState().queue1.tracks).toMatchObject([
       { filePath: '/music/a.mp3' },
       { filePath: '/music/c.mp3' }
     ])
@@ -460,7 +462,7 @@ describe('appStore', () => {
     expect(useAppStore.getState().queue1.playing).toBe(false)
   })
 
-  it('sortQueueTracksByName reorders tracks alphabetically by display name, ascending', () => {
+  it('sortQueueTracks reorders tracks alphabetically by display name, ascending', () => {
     useAppStore
       .getState()
       .loadQueueTracks(1, [
@@ -469,38 +471,38 @@ describe('appStore', () => {
         { filePath: '/music/bravo.mp3' }
       ])
 
-    useAppStore.getState().sortQueueTracksByName(1, 'asc')
+    useAppStore.getState().sortQueueTracks(1, 'asc')
 
-    expect(useAppStore.getState().queue1.tracks).toEqual([
+    expect(useAppStore.getState().queue1.tracks).toMatchObject([
       { filePath: '/music/alpha.mp3' },
       { filePath: '/music/bravo.mp3' },
       { filePath: '/music/charlie.mp3' }
     ])
   })
 
-  it('sortQueueTracksByName reorders descending when asked', () => {
+  it('sortQueueTracks reorders descending when asked', () => {
     useAppStore
       .getState()
       .loadQueueTracks(1, [{ filePath: '/music/alpha.mp3' }, { filePath: '/music/bravo.mp3' }])
 
-    useAppStore.getState().sortQueueTracksByName(1, 'desc')
+    useAppStore.getState().sortQueueTracks(1, 'desc')
 
-    expect(useAppStore.getState().queue1.tracks).toEqual([
+    expect(useAppStore.getState().queue1.tracks).toMatchObject([
       { filePath: '/music/bravo.mp3' },
       { filePath: '/music/alpha.mp3' }
     ])
   })
 
-  it('sortQueueTracksByName keeps focus/playingIndex pointed at the same track after reordering', () => {
+  it('sortQueueTracks keeps focus/playingIndex pointed at the same track after reordering', () => {
     useAppStore
       .getState()
       .loadQueueTracks(1, [{ filePath: '/music/charlie.mp3' }, { filePath: '/music/alpha.mp3' }])
     useAppStore.getState().setQueueFocus(1, 0)
     useAppStore.getState().togglePlayStop(1)
 
-    useAppStore.getState().sortQueueTracksByName(1, 'asc')
+    useAppStore.getState().sortQueueTracks(1, 'asc')
 
-    expect(useAppStore.getState().queue1.tracks).toEqual([
+    expect(useAppStore.getState().queue1.tracks).toMatchObject([
       { filePath: '/music/alpha.mp3' },
       { filePath: '/music/charlie.mp3' }
     ])
@@ -509,14 +511,14 @@ describe('appStore', () => {
     expect(useAppStore.getState().queue1.playing).toBe(true)
   })
 
-  it('sortQueueTracksByName only affects the given channel', () => {
+  it('sortQueueTracks only affects the given channel', () => {
     useAppStore
       .getState()
       .loadQueueTracks(2, [{ filePath: '/music/zeta.mp3' }, { filePath: '/music/alpha.mp3' }])
 
-    useAppStore.getState().sortQueueTracksByName(1, 'asc')
+    useAppStore.getState().sortQueueTracks(1, 'asc')
 
-    expect(useAppStore.getState().queue2.tracks).toEqual([
+    expect(useAppStore.getState().queue2.tracks).toMatchObject([
       { filePath: '/music/zeta.mp3' },
       { filePath: '/music/alpha.mp3' }
     ])
@@ -811,7 +813,7 @@ describe('appStore', () => {
 
     useAppStore.getState().reorderQueueTrack(1, 0, 2)
 
-    expect(useAppStore.getState().queue1.tracks).toEqual([
+    expect(useAppStore.getState().queue1.tracks).toMatchObject([
       { filePath: '/music/b.mp3' },
       { filePath: '/music/c.mp3' },
       { filePath: '/music/a.mp3' }
@@ -828,7 +830,7 @@ describe('appStore', () => {
     useAppStore.getState().reorderQueueTrack(1, 0, 0)
     useAppStore.getState().reorderQueueTrack(1, 0, 5)
 
-    expect(useAppStore.getState().queue1.tracks).toEqual([
+    expect(useAppStore.getState().queue1.tracks).toMatchObject([
       { filePath: '/music/a.mp3' },
       { filePath: '/music/b.mp3' }
     ])

@@ -7,6 +7,7 @@ import { act } from 'react'
 import PadGrid from './PadGrid'
 import { padIdsForDeckMode } from '../../../shared/types/deckMode'
 import { useAppStore } from '../store/appStore'
+import { FakeDataTransfer, fireDrag, queueRowDrag } from '../test/fakeDataTransfer'
 
 const assignSampleToPadMock = vi.fn<(padId: string, filePath: string) => Promise<void>>(() =>
   Promise.resolve()
@@ -150,15 +151,12 @@ describe('PadGrid', () => {
     expect(assignSampleToPadMock).not.toHaveBeenCalled()
   })
 
-  it('assigns a sample when a file path is dropped onto a pad (drag-and-drop still works)', async () => {
+  it('takes a track dragged from a queue as its sample', async () => {
     render(<PadGrid />)
     const pad = screen.getByTestId('pad-deck1-loop-in')
 
-    const dataTransfer = { getData: () => '/music/kick.wav' }
     await act(async () => {
-      pad.dispatchEvent(
-        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
-      )
+      fireDrag('drop', pad, queueRowDrag(2, 'abc', '/music/kick.wav'))
     })
 
     expect(assignSampleToPadMock).toHaveBeenCalledWith('deck1-loop-in', '/music/kick.wav')
@@ -174,11 +172,8 @@ describe('PadGrid', () => {
     const pad = screen.getByTestId('pad-deck1-loop-in')
 
     const fakeFile = {} as File
-    const dataTransfer = { getData: () => '', files: [fakeFile] }
     await act(async () => {
-      pad.dispatchEvent(
-        Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer })
-      )
+      fireDrag('drop', pad, new FakeDataTransfer({ files: [fakeFile] }))
     })
 
     expect(getPathForFile).toHaveBeenCalledWith(fakeFile)
@@ -186,6 +181,76 @@ describe('PadGrid', () => {
       'deck1-loop-in',
       '/music/dropped-from-os.wav'
     )
+  })
+
+  // Regression: a file path used to be accepted as plain text, which is also what any text
+  // selection carries. A sentence dragged onto a pad was sent to the decoder as a file name.
+  it('refuses dragged text while it hovers and loads nothing if it is dropped anyway', async () => {
+    render(<PadGrid />)
+    const pad = screen.getByTestId('pad-deck1-loop-in')
+    const text = new FakeDataTransfer({ data: { 'text/plain': '/music/kick.wav' } })
+
+    // Not cancelled: that is how a target says no, and the browser then shows "not allowed".
+    let delivered = false
+    act(() => {
+      delivered = fireDrag('dragover', pad, text)
+    })
+    expect(delivered).toBe(true)
+    expect(pad).toHaveAttribute('data-drop-target', 'false')
+
+    await act(async () => {
+      fireDrag('drop', pad, text)
+    })
+    expect(assignSampleToPadMock).not.toHaveBeenCalled()
+  })
+
+  it('shows which pad a dragged track would land on, as a copy, until it leaves or is dropped', async () => {
+    render(<PadGrid />)
+    const pad = screen.getByTestId('pad-deck1-loop-in')
+    const neighbour = screen.getByTestId('pad-deck1-loop-out')
+    const track = queueRowDrag(1, 'abc', '/music/kick.wav')
+
+    let delivered = true
+    act(() => {
+      delivered = fireDrag('dragover', pad, track)
+    })
+    expect(delivered).toBe(false) // accepted
+    expect(track.dropEffect).toBe('copy')
+    expect(pad).toHaveAttribute('data-drop-target', 'true')
+    expect(pad).toHaveClass('pad-drop-target')
+    expect(neighbour).toHaveAttribute('data-drop-target', 'false')
+
+    // Onto the pad's own label: still over the pad.
+    act(() => {
+      fireDrag('dragleave', pad, track, { relatedTarget: pad.querySelector('.pad-label') })
+    })
+    expect(pad).toHaveAttribute('data-drop-target', 'true')
+
+    act(() => {
+      fireDrag('dragleave', pad, track, { relatedTarget: neighbour })
+    })
+    expect(pad).toHaveAttribute('data-drop-target', 'false')
+
+    act(() => {
+      fireDrag('dragover', pad, track)
+    })
+    await act(async () => {
+      fireDrag('drop', pad, track)
+    })
+    expect(pad).toHaveAttribute('data-drop-target', 'false')
+  })
+
+  it('accepts files from the operating system while they hover', () => {
+    render(<PadGrid />)
+    const pad = screen.getByTestId('pad-deck1-loop-in')
+
+    let delivered = true
+    act(() => {
+      delivered = fireDrag('dragover', pad, new FakeDataTransfer({ files: [{} as File] }))
+    })
+
+    expect(delivered).toBe(false)
+    expect(pad).toHaveAttribute('data-drop-target', 'true')
   })
 
   it("right-clicking an assigned pad's sample name shows an editable input", async () => {

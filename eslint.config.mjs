@@ -8,6 +8,7 @@ import eslintPluginReactRefresh from 'eslint-plugin-react-refresh'
 export default defineConfig(
   {
     ignores: [
+      'audio-input',
       '**/node_modules',
       '**/dist',
       '**/out',

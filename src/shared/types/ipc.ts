@@ -1,32 +1,66 @@
-import type { ImportedFile } from './importedFile'
 import type { Preset } from './preset'
 import type { Playlist } from './playlist'
-
-export interface DirEntry {
-  name: string
-  path: string
-  isDirectory: boolean
-}
+import type { LevelReport, MeterStatus, SoundcheckSettings, TakeResult, Vote } from './soundcheck'
+import type { TargetSettings } from './target'
+import type { AmbientSettings } from './ambient'
+import type { AudienceDisplayState } from './audience'
 
 export interface AppApi {
   getVersion(): Promise<string>
-  getHomeDirectory(): Promise<string>
-  listDirectory(dirPath?: string): Promise<DirEntry[]>
   readFileBytes(filePath: string): Promise<ArrayBuffer>
+  // The subset of the given paths that cannot be read right now (moved, deleted, unplugged).
+  findMissingFiles(filePaths: string[]): Promise<string[]>
   // Durations in seconds keyed by file path; unreadable files are absent from the result.
   getTrackDurations(filePaths: string[]): Promise<Record<string, number>>
   showOpenAudioFileDialog(): Promise<string[]>
-  getImportedFiles(): Promise<ImportedFile[]>
-  addImportedFiles(filePaths: string[]): Promise<ImportedFile[]>
-  removeImportedFiles(filePaths: string[]): Promise<ImportedFile[]>
-  clearImportedFiles(): Promise<void>
+  // Pictures and videos for the audience screen's ambient background.
+  showOpenVisualFileDialog(): Promise<string[]>
+  // Presets and playlists. Every call rejects with a message meant for the user when it
+  // fails (invalid name, damaged file, name already taken).
   writePreset(name: string, preset: Preset): Promise<void>
+  // Always a complete preset: gaps in an old or hand-edited file are filled with defaults.
   readPreset(name: string): Promise<Preset | null>
   listPresets(): Promise<string[]>
   deletePreset(name: string): Promise<void>
+  renamePreset(from: string, to: string, overwrite?: boolean): Promise<void>
+  // Replaces the whole saved playlist (the Save button).
   writePlaylist(name: string, playlist: Playlist): Promise<void>
+  // Every track comes back with an id.
   readPlaylist(name: string): Promise<Playlist | null>
   listPlaylists(): Promise<string[]>
   deletePlaylist(name: string): Promise<void>
+  renamePlaylist(from: string, to: string, overwrite?: boolean): Promise<void>
+  // The one automatic edit, applied to the saved file as a patch. It changes that note and
+  // nothing else, and does nothing if the playlist (or the track) is no longer saved.
+  setPlaylistTrackNote(name: string, trackId: string, note: string): Promise<void>
   getPathForFile(file: File): string
+  listVotes(): Promise<Vote[]>
+  writeVote(vote: Vote): Promise<void>
+  getSoundcheckSettings(): Promise<SoundcheckSettings>
+  setSoundcheckSettings(settings: SoundcheckSettings): Promise<SoundcheckSettings>
+  getMeterStatus(): Promise<MeterStatus | null>
+  startTake(): Promise<void>
+  stopTake(): Promise<TakeResult>
+  // Push channels from main (2 Hz levels, status changes). Each returns its unsubscribe.
+  onSoundcheckLevel(listener: (report: LevelReport) => void): () => void
+  // The level of the last 300 ms in dBFS, ten times per second while the meter runs; null
+  // until the meter has 300 ms of sound.
+  onSoundcheckFastLevel(listener: (dbfs: number | null) => void): () => void
+  onSoundcheckStatus(listener: (status: MeterStatus) => void): () => void
+  // "Cible". Reading never fails (defaults); writing returns the settings as saved, brought
+  // back inside their limits.
+  getTargetSettings(): Promise<TargetSettings>
+  setTargetSettings(settings: TargetSettings): Promise<TargetSettings>
+  // "Ambiance": same contract as the target's settings.
+  getAmbientSettings(): Promise<AmbientSettings>
+  setAmbientSettings(settings: AmbientSettings): Promise<AmbientSettings>
+  // Audience display window, opened by the operator and fed the latest screen to show: the
+  // vote's, the target's or an ambient background (the "vote" in these names dates from when
+  // it only showed votes).
+  openVoteDisplay(): Promise<void>
+  closeVoteDisplay(): Promise<void>
+  toggleVoteDisplayFrameless(): Promise<void>
+  updateVoteDisplay(state: AudienceDisplayState): Promise<void>
+  getVoteDisplayState(): Promise<AudienceDisplayState>
+  onVoteDisplayState(listener: (state: AudienceDisplayState) => void): () => void
 }

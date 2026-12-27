@@ -135,4 +135,54 @@ describe('initLedScheduler', () => {
       false
     )
   })
+
+  // Regression: only changes are sent, compared with what was last sent. After the controller
+  // was unplugged and plugged back in (all LEDs off), a steadily lit pad counted as "already
+  // sent" and stayed dark until its state next changed.
+  it('sends every LED again to a controller that reconnects', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+    const firstSend = vi.fn()
+    setLedOutput({ send: firstSend } as unknown as MIDIOutput)
+    initLedScheduler()
+    vi.advanceTimersByTime(600)
+    const sentToFirst = firstSend.mock.calls.filter(
+      (call) => call[0][1] === PAD_ID_TO_NOTE['deck1-sampler-1']
+    )
+    expect(sentToFirst).toHaveLength(1) // steady: sent once, then nothing to repeat
+
+    const secondSend = vi.fn()
+    setLedOutput(null)
+    setLedOutput({ send: secondSend } as unknown as MIDIOutput)
+    vi.advanceTimersByTime(300)
+
+    expect(secondSend).toHaveBeenCalledWith([0x90, PAD_ID_TO_NOTE['deck1-sampler-1'], 0x7f])
+  })
+
+  // Regression: send() throws once the port is closed. From a 300 ms timer, that was an
+  // uncaught exception three times a second for as long as the controller stayed unplugged.
+  it('stops sending when the output throws, and resumes with the next output', () => {
+    useAppStore.getState().assignSample('deck1-sampler-1', '/music/kick.wav', 'kick')
+    useAppStore.setState((state) => ({
+      pads: {
+        ...state.pads,
+        'deck1-sampler-1': { ...state.pads['deck1-sampler-1'], playing: true }
+      }
+    }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const brokenSend = vi.fn(() => {
+      throw new DOMException('The port is closed', 'InvalidStateError')
+    })
+    setLedOutput({ send: brokenSend } as unknown as MIDIOutput)
+    initLedScheduler()
+
+    expect(() => vi.advanceTimersByTime(3000)).not.toThrow()
+    expect(brokenSend).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledTimes(1)
+
+    const send = vi.fn()
+    setLedOutput({ send } as unknown as MIDIOutput)
+    vi.advanceTimersByTime(300)
+    expect(send).toHaveBeenCalled()
+    warn.mockRestore()
+  })
 })

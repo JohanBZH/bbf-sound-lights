@@ -97,7 +97,15 @@ function stopTrackedNode(padId: PadId): void {
 function createAndStartNode(padId: PadId, pad: PadState, loop: boolean): void {
   if (!pad.filePath || !padGainNodes) return
   const buffer = getCachedSample(pad.filePath)
-  if (!buffer) return
+  if (!buffer) {
+    // The pad points at a file whose audio is not loaded. The store already counts the pad as
+    // playing, so tell it otherwise; without that the pad stays lit with no sound, and the
+    // next press "stops" it instead of trying again. Deferred: this runs inside a store
+    // subscription, and the store must not be changed from within one.
+    console.warn(`pad ${padId}: no decoded audio for ${pad.filePath}`)
+    queueMicrotask(() => useAppStore.getState().padPlaybackEnded(padId))
+    return
+  }
 
   const ctx = getAudioContext()
   const source = ctx.createBufferSource()
@@ -191,6 +199,10 @@ export function initAudioEngine(): void {
       if (pad.playbackMode === 'one-shot-retrigger') {
         if (pad.pressed && !prevPad.pressed) {
           startOneShot(padId, pad)
+        } else if (!pad.playing && prevPad.playing) {
+          // Not a press: the pad was reset from outside (a preset was loaded over it). When
+          // the sound simply reached its end this is a no-op, its node is already gone.
+          stopTrackedNode(padId)
         }
       } else {
         if (pad.playing && !prevPad.playing) {

@@ -1,0 +1,182 @@
+/* "Cible" on the audience screen. The stone, the lettering and --ink come from
+   VoteDisplay.css: this screen is drawn inside the same window. */
+
+/* With a gauge: the words on the left, the column on the right, at the full height the
+   window offers. A column wants height, and a screen is wider than it is tall. */
+.target-screen[data-gauge='true'] {
+  flex-direction: row;
+  justify-content: center;
+  gap: 5vw;
+}
+
+.target-screen__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3.2vh;
+  width: 100%;
+  animation: vote-display-appear 700ms ease-out both;
+}
+
+.target-screen[data-gauge='true'] .target-screen__text {
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+}
+
+/* Next to the gauge, the title has two thirds of the width. The verdict has the screen to
+   itself. */
+.target-screen .vote-display__title {
+  font-size: clamp(2rem, min(5vw, 11vh), 6.5rem);
+}
+
+.vote-display--target-countdown .vote-display__title {
+  font-size: clamp(3rem, min(12vw, 28vh), 14rem);
+}
+
+.vote-display--target-result .vote-display__title {
+  font-size: clamp(2.4rem, min(9vw, 18vh), 10rem);
+}
+
+/* The rule under the title empties over the length of the phase: the only clock on the
+   screen, and it has no number. */
+.target-screen__rule {
+  max-width: 100%;
+}
+
+.target-screen__rule[data-draining='true'] {
+  animation: target-drain var(--duration) linear both;
+}
+
+.target-gauge {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 2.4vh;
+  /* Room on each side for what stands out of the column: the target's two edges. */
+  padding: 0 3vw;
+}
+
+.target-gauge__track {
+  position: relative;
+  width: clamp(3.5rem, 9vw, 10rem);
+  height: 62vh;
+  border: 1px solid rgb(from var(--ink) r g b / 0.22);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* The whole scale, dimmed: where green is, and how fast it turns to red on each side. */
+.target-gauge__scale {
+  position: absolute;
+  inset: 0;
+  background: var(--scale);
+  opacity: 0.32;
+}
+
+/* The volume, as a column rising from the quiet end, in the colour the scale has at its top.
+   It moves ten times per second: the transitions last as long as the time between two
+   levels, so the motion and the change of colour are continuous. */
+.target-gauge__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom;
+  transform: scaleY(var(--level));
+  background: var(--heat-colour);
+  transition:
+    transform 110ms linear,
+    background-color 110ms linear;
+}
+
+/* The target: two firm edges that stand out of the column on both sides. It must be found
+   from the back of the room, and by someone who does not tell red from green. */
+.target-gauge__band {
+  position: absolute;
+  left: -1.6vw;
+  right: -1.6vw;
+  bottom: calc(var(--low) * 100%);
+  height: calc((var(--high) - var(--low)) * 100%);
+  border-block: clamp(2px, 0.32vw, 6px) solid rgb(from var(--ink) r g b / 0.85);
+  transition:
+    border-color 150ms linear,
+    box-shadow 150ms linear;
+}
+
+.target-gauge[data-inside='true'] .target-gauge__band {
+  border-color: var(--ink);
+  box-shadow: 0 0 3vh rgb(58 190 92 / 0.55);
+}
+
+/* The needle is a bright cap on the top of the column: the exact spot. It stays inside the
+   column, so that the only lines standing out of it are the target's two edges. It is a layer
+   the size of the track slid downwards, so that moving it is a transform (percentages in a
+   translation refer to the element's own size). */
+.target-gauge__needle {
+  position: absolute;
+  inset: 0;
+  transform: translateY(calc((1 - var(--level)) * 100%));
+  transition: transform 110ms linear;
+  pointer-events: none;
+}
+
+.target-gauge__needle > span {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--ink);
+}
+
+.target-gauge[data-live='false'] .target-gauge__fill,
+.target-gauge[data-live='false'] .target-gauge__needle {
+  display: none;
+}
+
+.target-gauge__end {
+  font-size: clamp(0.8rem, 1.5vw, 1.6rem);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgb(from var(--ink) r g b / 0.5);
+}
+
+/* A window taller than it is wide: the words above, the column below. */
+@media (max-aspect-ratio: 1/1) {
+  .target-screen[data-gauge='true'] {
+    flex-direction: column;
+    gap: 3vh;
+  }
+
+  .target-screen[data-gauge='true'] .target-screen__text {
+    flex: none;
+    width: 100%;
+  }
+
+  .target-screen .vote-display__title {
+    font-size: clamp(2rem, min(8vw, 7vh), 6.5rem);
+  }
+
+  .target-gauge__track {
+    width: clamp(3.5rem, 16vw, 10rem);
+    height: 46vh;
+  }
+}
+
+@keyframes target-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Reduced motion: no clock (it would be cut to nothing), and the gauge jumps to each level. */
+@media (prefers-reduced-motion: reduce) {
+  .target-screen__rule[data-draining='true'] {
+    animation: none;
+  }
+
+  .target-gauge__fill,
+  .target-gauge__needle {
+    transition: none;
+  }
+}

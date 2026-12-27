@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Save } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import { buildPresetFromState } from '../presets/buildPresetFromState'
+import { reportError } from '../lib/reportError'
 import { Button } from '../components/ui/button'
 import SaveNameDialog from './SaveNameDialog'
 import ConfirmDialog from './ConfirmDialog'
@@ -13,20 +14,19 @@ export default function SavePresetButton(): React.JSX.Element {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [overwriteName, setOverwriteName] = useState<string | null>(null)
 
-  const writeAndRefresh = async (name: string): Promise<void> => {
-    const preset = buildPresetFromState(pads, mixer)
-    await window.api.writePreset(name, preset)
-    refreshPresetLibrary()
-  }
-
-  const handleSave = async (name: string): Promise<void> => {
-    const existingNames = await window.api.listPresets()
-    if (existingNames.includes(name)) {
-      setOverwriteName(name)
-      return
+  // A failed save is reported and leaves the dialog open, so the name is not lost.
+  const handleSave = async (name: string, overwrite = false): Promise<void> => {
+    try {
+      if (!overwrite && (await window.api.listPresets()).includes(name)) {
+        setOverwriteName(name)
+        return
+      }
+      await window.api.writePreset(name, buildPresetFromState(pads, mixer))
+      refreshPresetLibrary()
+      setDialogOpen(false)
+    } catch (error) {
+      reportError('Could not save the preset', error)
     }
-    await writeAndRefresh(name)
-    setDialogOpen(false)
   }
 
   return (
@@ -37,6 +37,7 @@ export default function SavePresetButton(): React.JSX.Element {
       </Button>
       <SaveNameDialog
         open={dialogOpen}
+        title="Save preset"
         onSave={(name) => void handleSave(name)}
         onCancel={() => setDialogOpen(false)}
       />
@@ -47,9 +48,8 @@ export default function SavePresetButton(): React.JSX.Element {
         confirmLabel="Overwrite"
         destructive
         onConfirm={() => {
-          if (overwriteName) void writeAndRefresh(overwriteName)
+          if (overwriteName) void handleSave(overwriteName, true)
           setOverwriteName(null)
-          setDialogOpen(false)
         }}
       />
     </>

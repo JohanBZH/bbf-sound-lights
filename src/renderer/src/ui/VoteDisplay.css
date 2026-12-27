@@ -1,0 +1,203 @@
+/* The audience screen. Sober on purpose: dark stone, white lettering, and no motion beyond a
+   fade when the screen changes. The stone is drawn here, with no image file: two layers of
+   SVG noise (fine grain, broad mottling), two faint uneven patches of light, and a vignette.
+   Each noise filter is told to cover exactly its tile (x, y, width, height): left to its
+   default region, 10% larger on every side, the tiles do not join and a seam shows. */
+.vote-display {
+  --ink: #f4f1ea;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--ink);
+  text-align: center;
+  user-select: none;
+  font-family:
+    'Cinzel', 'Trajan Pro', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  background-color: #1a1b1e;
+  background-image:
+    radial-gradient(ellipse at 50% 46%, transparent 30%, rgba(0, 0, 0, 0.78) 100%),
+    radial-gradient(ellipse at 20% 26%, rgba(150, 154, 162, 0.1), transparent 55%),
+    radial-gradient(ellipse at 80% 72%, rgba(128, 118, 106, 0.09), transparent 50%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.78  0 0 0 0 0.78  0 0 0 0 0.8  0.42 0.42 0.42 0 -0.5'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='900'%3E%3Cfilter id='m' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.011' numOctaves='5' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.9 0.9 0.9 0 -0.95'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+}
+
+.vote-display__screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3.2vh;
+  width: 100%;
+  padding: 0 6vw;
+  animation: vote-display-appear 700ms ease-out both;
+}
+
+.vote-display__kicker {
+  margin: 0;
+  font-size: clamp(1.1rem, 2.6vw, 2.8rem);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: rgb(from var(--ink) r g b / 0.62);
+}
+
+.vote-display__title {
+  margin: 0;
+  /* Sized on the width and on the height: a wide, short window must not push it out. */
+  font-size: clamp(2.4rem, min(7.5vw, 14vh), 8.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  /* Lettering cut into the stone: a dark edge below, a soft shadow around. */
+  text-shadow:
+    0 0.04em 0 rgba(0, 0, 0, 0.7),
+    0 0 0.5em rgba(0, 0, 0, 0.6);
+}
+
+/* With the bars below it, the title leaves them room. */
+.vote-display--heard .vote-display__title,
+.vote-display--choice .vote-display__title,
+.vote-display--shared .vote-display__title {
+  font-size: clamp(2.2rem, min(6vw, 10vh), 7rem);
+}
+
+.vote-display__rule {
+  width: min(38vw, 34rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(from var(--ink) r g b / 0.55), transparent);
+}
+
+.vote-display__subtitle {
+  margin: 0;
+  font-size: clamp(1.4rem, 3.6vw, 4rem);
+  letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
+  color: rgb(from var(--ink) r g b / 0.84);
+}
+
+/* The options, on the announcement: what the public has to read, so nearly as large as the
+   title. A list too long for one line breaks between two options first: each option is one
+   flex item, and an item that does not fit moves to the next line whole. Only an option
+   longer than a full line is broken, between its words (min-width: 0 lets the item shrink
+   to the line, which makes its text wrap). */
+.vote-display__choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.15em 0;
+  margin: 0;
+  font-size: clamp(1.8rem, min(5.2vw, 10vh), 6.5rem);
+  line-height: 1.15;
+  letter-spacing: 0.06em;
+}
+
+.vote-display__choice {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.vote-display__choice-separator {
+  margin: 0 0.45em;
+  color: rgb(from var(--ink) r g b / 0.45);
+}
+
+/* While the public is listened to, the rule under the question slowly brightens and dims.
+   It is the only thing on the screen that moves by itself. */
+.vote-display--recording .vote-display__rule {
+  animation: vote-display-listen 3.2s ease-in-out infinite;
+}
+
+.vote-display__bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: clamp(1.5rem, 5vw, 6rem);
+  margin: 1vh 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vote-display__bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.6vh;
+  min-width: 0;
+  max-width: 26vw;
+}
+
+.vote-display__bar-track {
+  position: relative;
+  width: clamp(2.5rem, 6vw, 7rem);
+  height: 30vh;
+  border: 1px solid rgb(from var(--ink) r g b / 0.22);
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.vote-display__bar-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom;
+  /* A level of 0 still leaves a sliver: "heard, and quiet" must not look like "not heard". */
+  transform: scaleY(max(var(--level), 0.012));
+  background: rgb(from var(--ink) r g b / 0.34);
+}
+
+.vote-display__bar[data-heard='false'] .vote-display__bar-fill {
+  display: none;
+}
+
+.vote-display__bar[data-lit='true'] .vote-display__bar-fill {
+  background: var(--ink);
+}
+
+/* The bar of the option just heard rises once. On the outcome nothing rises again. */
+.vote-display--heard .vote-display__bar[data-lit='true'] .vote-display__bar-fill {
+  animation: vote-display-rise 900ms ease-out both;
+}
+
+.vote-display__bar-label {
+  font-size: clamp(1rem, 2.4vw, 2.6rem);
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+  color: rgb(from var(--ink) r g b / 0.58);
+}
+
+.vote-display__bar[data-lit='true'] .vote-display__bar-label {
+  color: var(--ink);
+}
+
+@keyframes vote-display-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes vote-display-listen {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes vote-display-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vote-display,
+  .vote-display * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

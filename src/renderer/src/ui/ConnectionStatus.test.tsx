@@ -15,20 +15,23 @@ beforeEach(() => {
 })
 
 describe('ConnectionStatus', () => {
-  it('shows "Deck on" when connected', () => {
+  it('shows the connected icon with "Deck on" as tooltip and accessible name, no visible text', () => {
     act(() => {
       useAppStore.getState().setMidiConnection('connected', 'DJControl Instinct')
     })
     render(<ConnectionStatus />)
 
-    expect(screen.getByText(/deck on/i)).toBeInTheDocument()
-    expect(screen.queryByText(/failed to connect/i)).not.toBeInTheDocument()
+    const status = screen.getByRole('status')
+    expect(status).toHaveAccessibleName('Deck on')
+    expect(status).toHaveAttribute('title', 'Deck on')
+    expect(status).not.toHaveTextContent(/deck on/i)
   })
 
-  it('shows "Failed to connect deck" when disconnected', () => {
+  it('shows the failed icon with "Failed to connect deck" as tooltip', () => {
     render(<ConnectionStatus />)
 
-    expect(screen.getByText(/failed to connect deck/i)).toBeInTheDocument()
-    expect(screen.queryByText(/deck on/i)).not.toBeInTheDocument()
+    const status = screen.getByRole('status')
+    expect(status).toHaveAccessibleName('Failed to connect deck')
+    expect(status).toHaveAttribute('title', 'Failed to connect deck')
   })
 })
