@@ -6,3 +6,4 @@ tsconfig.json
 tsconfig.*.json
 # Go templates: HTML with {{ }} in it, which Prettier would mangle.
 polling-app/web/templates
+polling-app/web/static/vendor

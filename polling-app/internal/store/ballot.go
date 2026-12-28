@@ -44,7 +44,8 @@ func (s *Store) Vote(ctx context.Context, token TokenHash, questionID int64, cho
 		if err != nil {
 			return fmt.Errorf("record vote: %w", err)
 		}
-		return nil
+		// The public sees nothing change, the MC's bars do.
+		return bumpStaff(ctx, tx)
 	})
 }
 

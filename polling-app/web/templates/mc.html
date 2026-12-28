@@ -1,0 +1,72 @@
+{{/* The MC's page: the counts as they come in, the outcome in one line, and a form to propose
+     questions. Read on a tablet or a phone held sideways, at arm's length. */ -}}
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1a1b1e" />
+    <link rel="icon" href="data:," />
+    <title>Vote · Maître de cérémonie</title>
+    <link rel="preload" href="{{.Assets}}/fonts/cinzel-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="{{.Assets}}/staff.css" />
+    <script type="module" src="{{.Assets}}/mc.js"></script>
+  </head>
+  <body class="staff staff--mc">
+    <p id="problem" class="problem" role="status" hidden>Connexion perdue, nouvelle tentative…</p>
+
+    <main id="sign-in" class="card card--narrow" hidden>
+      <h1>Maître de cérémonie</h1>
+      <form id="sign-in-form">
+        <label>Nom <input name="name" autocomplete="username" required /></label>
+        <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required /></label>
+        <label class="check"><input name="remember" type="checkbox" /> Se souvenir de cet appareil</label>
+        <p class="error" role="alert" hidden></p>
+        <button class="primary">Se connecter</button>
+      </form>
+    </main>
+
+    <div id="app" hidden>
+      <header class="top">
+        <nav id="tabs" class="tabs" aria-label="Sections">
+          <button data-tab="vote" aria-pressed="true">Vote</button>
+          <button data-tab="propose">Proposer</button>
+        </nav>
+        <span class="who"><span id="room-line"></span> <button id="sign-out">Se déconnecter</button></span>
+      </header>
+
+      <section id="tab-vote" class="stage">
+        <p id="idle" class="idle" hidden></p>
+        <div id="question" hidden>
+          <p id="question-state" class="eyebrow"></p>
+          <h1 id="question-text"></h1>
+          <ul id="bars" class="bars"></ul>
+          <p id="outcome" class="outcome" hidden></p>
+          <p id="votes" class="hint"></p>
+        </div>
+      </section>
+
+      <section id="tab-propose" hidden>
+        <div class="card">
+          <h2>Proposer une question</h2>
+          <form id="propose-form">
+            <label>Question <input name="text" maxlength="200" required /></label>
+            <label>Choix 1 <input name="option" maxlength="60" required /></label>
+            <label>Choix 2 <input name="option" maxlength="60" required /></label>
+            <label>Choix 3 <input name="option" maxlength="60" /></label>
+            <label>Choix 4 <input name="option" maxlength="60" /></label>
+            <label>Choix 5 <input name="option" maxlength="60" /></label>
+            <label>Choix 6 <input name="option" maxlength="60" /></label>
+            <p class="error" role="alert" hidden></p>
+            <button class="primary">Envoyer à la régie</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Mes propositions</h2>
+          <ul id="proposals" class="list"></ul>
+        </div>
+      </section>
+    </div>
+  </body>
+</html>

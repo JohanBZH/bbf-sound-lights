@@ -118,7 +118,7 @@ func TestPrivacyPage(t *testing.T) {
 	if page.status != 200 {
 		t.Fatalf("status %d", page.status)
 	}
-	for _, text := range []string{"Données personnelles", "Cloudflare", "sept jours", `href="/"`} {
+	for _, text := range []string{"Données personnelles", "Cloudflare", "n’enregistre pas votre adresse IP", `href="/"`} {
 		if !strings.Contains(page.body, text) {
 			t.Errorf("the page lacks %q", text)
 		}

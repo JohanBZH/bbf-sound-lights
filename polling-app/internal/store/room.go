@@ -100,7 +100,10 @@ func (s *Store) OpenRoom(ctx context.Context, name string, limit int) (Room, err
 		}
 		room, err = scanRoom(tx.QueryRowContext(ctx,
 			"SELECT "+roomColumns+" FROM room WHERE id = ?", id))
-		return err
+		if err != nil {
+			return err
+		}
+		return bumpStaff(ctx, tx)
 	})
 	return room, err
 }
@@ -145,7 +148,7 @@ func (s *Store) SetLimit(ctx context.Context, roomID int64, limit int) error {
 	} else if n == 0 {
 		return ErrNoRoom
 	}
-	return nil
+	return bumpStaff(ctx, s.db)
 }
 
 // Join lets a browser into the open room. Joining again is allowed and changes nothing.
@@ -183,6 +186,9 @@ func (s *Store) Join(ctx context.Context, code string, token TokenHash) (Room, e
 				r.ID, string(token), s.Now().Unix())
 			if err != nil {
 				return fmt.Errorf("insert participant: %w", err)
+			}
+			if err := bumpStaff(ctx, tx); err != nil {
+				return err
 			}
 		}
 		room = r
@@ -252,14 +258,54 @@ func (s *Store) CloseRoom(ctx context.Context, roomID int64) error {
 			 SET status = 'closed', closed_at = ?, last_activity_at = ?,
 			     state_version = state_version + 1
 			 WHERE id = ?`, now, now, roomID)
-		return err
+		if err != nil {
+			return err
+		}
+		return bumpStaff(ctx, tx)
 	})
 }
 
-// bump records that the public state of the room changed.
+// bump records that the public state of the room changed. What the public sees, the staff
+// sees too, so the staff counter moves as well.
 func (s *Store) bump(ctx context.Context, tx *sql.Tx, roomID int64) error {
 	_, err := tx.ExecContext(ctx,
 		"UPDATE room SET state_version = state_version + 1, last_activity_at = ? WHERE id = ?",
 		s.Now().Unix(), roomID)
+	if err != nil {
+		return err
+	}
+	return bumpStaff(ctx, tx)
+}
+
+// bumpStaff records a change that only the admin's and the MC's pages show.
+func bumpStaff(ctx context.Context, q querier) error {
+	_, err := q.ExecContext(ctx, "UPDATE staff_pulse SET version = version + 1")
 	return err
+}
+
+// StaffPulse returns a number that goes up at every change the staff pages show: a vote, a
+// phone joining, a proposal, an edit of the waiting list, and every public change.
+func (s *Store) StaffPulse(ctx context.Context) (int64, error) {
+	var v int64
+	err := s.db.QueryRowContext(ctx, "SELECT version FROM staff_pulse").Scan(&v)
+	return v, err
+}
+
+// CloseIdle closes the open room if nothing was pushed or closed in it for longer than idle.
+// It is what ends a room that was forgotten after a show. It reports whether a room was closed.
+func (s *Store) CloseIdle(ctx context.Context, idle time.Duration) (bool, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx,
+		"SELECT id FROM room WHERE status = 'open' AND last_activity_at < ?",
+		s.Now().Add(-idle).Unix()).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := s.CloseRoom(ctx, id); err != nil && !errors.Is(err, ErrNoRoom) {
+		return false, err
+	}
+	return true, nil
 }

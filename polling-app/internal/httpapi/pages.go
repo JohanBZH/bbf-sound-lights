@@ -19,19 +19,32 @@ type pageData struct {
 	Contact string
 }
 
-// loadPages reads the templates compiled into the program and works out the version of the
-// static files.
+// page is a compiled template and the name of the piece to start from.
+type page struct {
+	tmpl  *template.Template
+	entry string
+}
+
+// loadPages compiles the templates and computes the address of the static files.
 func (s *Server) loadPages() error {
-	s.pages = map[string]*template.Template{}
+	s.pages = map[string]page{}
+	// The public pages share a frame: each is parsed together with layout.html and fills
+	// its blocks.
 	for _, name := range []string{"spectator", "privacy"} {
-		// Each page is the shared layout plus its own file. html/template escapes
-		// everything a page inserts, according to where it lands (text, attribute,
-		// address): a value can never turn into markup.
 		t, err := template.ParseFS(web.Files, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return fmt.Errorf("page %s: %w", name, err)
 		}
-		s.pages[name] = t
+		s.pages[name] = page{t, "layout.html"}
+	}
+	// The staff pages are whole documents of their own: another language, another
+	// stylesheet, nothing shared with the public ones.
+	for _, name := range []string{"admin", "mc", "docs"} {
+		t, err := template.ParseFS(web.Files, "templates/"+name+".html")
+		if err != nil {
+			return fmt.Errorf("page %s: %w", name, err)
+		}
+		s.pages[name] = page{t, name + ".html"}
 	}
 
 	version, err := hashFiles(web.Files, "static")
@@ -75,7 +88,7 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, name string)
 	// error and not the top half of a page.
 	var out bytes.Buffer
 	data := pageData{Assets: s.assets, Contact: s.contact}
-	if err := s.pages[name].ExecuteTemplate(&out, "layout.html", data); err != nil {
+	if err := s.pages[name].tmpl.ExecuteTemplate(&out, s.pages[name].entry, data); err != nil {
 		s.log.ErrorContext(r.Context(), "render page", "page", name, "error", err)
 		http.Error(w, "page unavailable", http.StatusInternalServerError)
 		return
@@ -93,6 +106,16 @@ func (s *Server) handleSpectatorPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePrivacyPage(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, "privacy")
+}
+
+// The staff pages are served to anyone: they are empty shells. What they show comes from the
+// interface, which asks who is there at every request.
+func (s *Server) handleAdminPage(w http.ResponseWriter, r *http.Request) {
+	s.renderPage(w, r, "admin")
+}
+
+func (s *Server) handleMCPage(w http.ResponseWriter, r *http.Request) {
+	s.renderPage(w, r, "mc")
 }
 
 // handleStatic: GET /static/{version}/{file...}

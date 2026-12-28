@@ -21,13 +21,27 @@ const usage = `usage: server <command>
   end                            close the room
   status                         show where the show stands
 
+  admin NAME                     create an admin account; asks for the password
+  passwd NAME                    give an account a new password; signs its devices out
+  argon-bench                    time one password check with the current settings
+
+  backup [-keep N] DIR           write a copy of the database into DIR, keep the newest N
+  restore FILE                   put a copy back in place of the database. Stop the
+                                 service first: it must not have the file open.
+  healthcheck                    ask the running service whether it is well (for Docker)
+
 Configuration, from the environment:
 
-  POLLING_DB          path of the database file     (data/polling.db)
-  POLLING_ADDR        address to listen on          (127.0.0.1:8080)
-  POLLING_PUBLIC_URL  address the public types      (http://localhost:8080)
-  POLLING_CONTACT     line shown on the privacy page
-  POLLING_LOG         info or debug                 (info)
+  POLLING_DB              path of the database file          (data/polling.db)
+  POLLING_ADDR            address to listen on               (127.0.0.1:8080)
+  POLLING_PUBLIC_URL      address the public types           (http://localhost:8080)
+  POLLING_CLIENT_ADDRESS  header in which the intermediary writes the client's
+                          address, such as CF-Connecting-IP. Set it only when
+                          nothing else can reach the service.  (none)
+  POLLING_CONTACT         line shown on the privacy page
+  POLLING_ARGON2          cost of a password check           (m=65536,t=3,p=2)
+  POLLING_ROOM_IDLE       a room nobody uses closes after    (6h)
+  POLLING_LOG             info or debug                      (info)
 `
 
 // command is the shape shared by every command. A function is a value in Go: it can be
@@ -42,6 +56,11 @@ var commands = map[string]command{
 	"cancel": cancelQuestion,
 	"end":    endRoom,
 	"status": status,
+
+	"admin":       createAdmin,
+	"passwd":      setPassword,
+	"argon-bench": argonBench,
+	"backup":      backup,
 }
 
 func openRoom(ctx context.Context, cfg config, st *store.Store, args []string, out io.Writer) error {

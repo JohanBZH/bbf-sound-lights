@@ -1,24 +1,73 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/auth"
+	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/metrics"
+	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/store"
 )
 
-// writeWait is how long one write to a stream may take. A phone that accepts nothing for that
-// long is gone, whatever its connection claims.
+// writeWait is how long one write to a stream may take. A phone that has not taken a few
+// dozen bytes in that time is gone, whatever its connection still claims.
 const writeWait = 10 * time.Second
 
-// handleEvents: GET /api/events
-//
-// An event stream (server-sent events) is an ordinary HTTP response that does not end. The
-// server writes a few lines whenever it has something to say, the browser's EventSource reads
-// them as they come, and reconnects by itself if the connection drops.
-//
-// This handler runs once per phone and stays in its loop for as long as the phone listens:
-// one goroutine per open stream, parked most of the time. That costs a few kilobytes each,
-// which is why 150 of them are nothing for a Go server.
+// stream is a response used as a server-sent event stream: a response that is never finished,
+// to which lines are added as things happen. The format is text. Each event is a few
+// "field: value" lines followed by an empty line.
+type stream struct {
+	w  http.ResponseWriter
+	rc *http.ResponseController
+}
+
+func openStream(w http.ResponseWriter) *stream {
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	// Asks the proxies that understand it not to hold the lines back until they have a
+	// full buffer.
+	h.Set("X-Accel-Buffering", "no")
+	// The server ends any response that takes more than a few seconds to write, and it is
+	// right to. A stream is the exception: through this controller, each write sets its
+	// own limit in place of the server's.
+	return &stream{w: w, rc: http.NewResponseController(w)}
+}
+
+// send writes text and pushes it out now. Without Flush the bytes would wait in a buffer for
+// more to come, and an event stream is made of small writes far apart.
+func (st *stream) send(text string) error {
+	if err := st.rc.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprint(st.w, text); err != nil {
+		return err
+	}
+	return st.rc.Flush()
+}
+
+// state is the one kind of event there is: "the state has this version now, ask for it". The
+// id line makes a browser that reconnects by itself say which event it saw last, in the
+// Last-Event-ID header; the service only uses that to count reconnections.
+func state(version int64) string {
+	return fmt.Sprintf("id: %d\nevent: state\ndata: {\"version\":%d}\n\n", version, version)
+}
+
+// hello opens every stream: how long a browser waits before reconnecting after a cut, then
+// the present version, so that a browser that reconnects learns at once whether it missed
+// something.
+func hello(version int64) string {
+	return "retry: 2000\n\n" + state(version)
+}
+
+// again says whether a request for a stream is a reconnection.
+func again(r *http.Request) bool {
+	return r.Header.Get("Last-Event-ID") != "" || r.URL.Query().Has("again")
+}
+
+// handleEvents is the stream of the phones.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	hash, known := voter(r)
 	if !known {
@@ -26,13 +75,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Subscribe first, read the state second. In the other order, a change landing between
-	// the two would be missed: not yet subscribed when it was published, already read when
-	// it was written.
+	// Subscribe before reading the state. In the other order, a change that falls between
+	// the read and the subscription would be announced to nobody on this stream.
 	events, leave := s.hub.Subscribe()
-	// Whatever way this function ends (the phone left, a write failed, the room closed),
-	// the subscription ends with it. Forgetting this line would leave a dead entry in the
-	// hub for every phone that ever connected.
 	defer leave()
 
 	st, err := s.store.StateFor(r.Context(), hash)
@@ -42,37 +87,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	room := st.Room.ID
 
-	// The server ends any response that takes more than a few seconds to write, and it is
-	// right to. A stream is the exception: through this controller, each write below sets
-	// its own limit in place of the server's.
-	rc := http.NewResponseController(w)
-
-	h := w.Header()
-	// The type is what tells a browser, and the tunnel in front of the service, that this
-	// is a stream to pass on line by line and not a response to hold until it is complete.
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-store")
-	h.Set("X-Accel-Buffering", "no") // the same request, in the dialect of nginx-like proxies
-
-	// send writes one piece of the stream and pushes it out at once. Without Flush the bytes
-	// would wait in a buffer for more to come.
-	send := func(text string) error {
-		if err := rc.SetWriteDeadline(time.Now().Add(writeWait)); err != nil {
-			return err
-		}
-		if _, err := fmt.Fprint(w, text); err != nil {
-			return err
-		}
-		return rc.Flush()
-	}
-	// An event is a few "name: value" lines closed by an empty line.
-	state := func(version int64) string {
-		return fmt.Sprintf("event: state\ndata: {\"version\":%d}\n\n", version)
-	}
-
-	// "retry" tells the browser how long to wait before reconnecting. Then the present
-	// version, so that a phone which reconnects learns at once what it missed.
-	if err := send("retry: 2000\n\n" + state(st.Room.Version)); err != nil {
+	defer s.metrics.StreamOpened(metrics.Spectators, again(r))()
+	out := openStream(w)
+	if err := out.send(hello(st.Room.Version)); err != nil {
 		return
 	}
 	told := st.Room.Version // the latest version this phone has been told of
@@ -80,12 +97,19 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	heartbeat := time.NewTicker(s.heartbeat)
 	defer heartbeat.Stop()
 
+	// The goroutine of this request now sleeps here until one of four things happens.
+	// select waits on several channels at once and runs the case of the first that is
+	// ready.
 	for {
-		// Parked here, waiting for whichever comes first. No CPU is used while waiting.
 		select {
 		case <-r.Context().Done():
-			// The phone went away: closed tab, lost network, screen locked. The server
-			// cancels the request's context, and this goroutine must end.
+			// The phone went away. Returning is what frees the goroutine; the deferred
+			// calls above take the stream out of the hub and out of the count.
+			return
+
+		case <-s.ending:
+			// The service is stopping. Ending the response lets the phone reconnect to
+			// the next version by itself.
 			return
 
 		case ev := <-events:
@@ -95,7 +119,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				// knew from its own read of the state, a moment before.
 				continue
 			}
-			if err := send(state(ev.Version)); err != nil {
+			if err := out.send(state(ev.Version)); err != nil {
 				return
 			}
 			told = ev.Version
@@ -107,9 +131,70 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 
 		case <-heartbeat.C:
-			// A line starting with a colon is a comment: browsers ignore it, but it is
-			// traffic, and it is how a dead connection is found (the write fails).
-			if err := send(": ping\n\n"); err != nil {
+			// A line that starts with a colon is a comment: the browser ignores it,
+			// and everything on the way sees a connection that is alive.
+			if err := out.send(": ping\n\n"); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// handleStaffEvents is the stream of the admin's and the MC's pages. It follows the staff
+// counter instead of a room's version, and has no room to end with.
+func (s *Server) handleStaffEvents(w http.ResponseWriter, r *http.Request, who store.Session) {
+	events, leave := s.staff.Subscribe()
+	defer leave()
+
+	version, err := s.store.StaffPulse(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+
+	audience := metrics.MCs
+	if who.Role == auth.Admin {
+		audience = metrics.Admins
+	}
+	defer s.metrics.StreamOpened(audience, again(r))()
+	out := openStream(w)
+	if err := out.send(hello(version)); err != nil {
+		return
+	}
+	told := version
+
+	heartbeat := time.NewTicker(s.heartbeat)
+	defer heartbeat.Stop()
+	token, _ := s.sessionToken(r)
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.ending:
+			return
+
+		case ev := <-events:
+			if ev.Version <= told {
+				continue
+			}
+			// A stream lives for hours; the right to listen was checked once, when it
+			// opened. Check it again at each event: signing out, forgetting a device
+			// and changing a password all move the counter, so a session that has just
+			// ended is noticed here at once and its stream closed.
+			if _, err := s.store.SessionByToken(r.Context(), store.HashToken(token)); err != nil {
+				if !errors.Is(err, store.ErrNoSession) {
+					s.log.WarnContext(r.Context(), "stream: check session", "error", err)
+				}
+				return
+			}
+			if err := out.send(state(ev.Version)); err != nil {
+				return
+			}
+			told = ev.Version
+
+		case <-heartbeat.C:
+			if err := out.send(": ping\n\n"); err != nil {
 				return
 			}
 		}

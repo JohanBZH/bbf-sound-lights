@@ -10,8 +10,9 @@ import (
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/vote"
 )
 
-// maxBody is the largest request body the interface reads. The biggest legitimate one so far
-// is a few dozen bytes.
+// maxBody is the largest request body the interface reads. The biggest legitimate one is a
+// question with six options at their full length, in letters that take several bytes each:
+// under three kilobytes.
 const maxBody = 4 << 10 // 4 KiB
 
 // errorDoc is the body of every refusal (schema Error in api/openapi.yaml).
@@ -82,6 +83,15 @@ var refusals = []struct {
 	{vote.ErrNotOpen, http.StatusConflict, "not_open"},
 	{vote.ErrNoOption, http.StatusBadRequest, "no_option"},
 	{store.ErrNotFound, http.StatusNotFound, "not_found"},
+
+	// The staff's routes.
+	{vote.ErrRoomClosed, http.StatusConflict, "room_closed"},
+	{vote.ErrAnotherOpen, http.StatusConflict, "another_open"},
+	{vote.ErrNotAllowed, http.StatusConflict, "not_allowed"},
+	{vote.ErrLimitRange, http.StatusBadRequest, "bad_limit"},
+	{store.ErrRoomAlreadyOpen, http.StatusConflict, "room_open"},
+	{store.ErrStaleOrder, http.StatusConflict, "stale_order"},
+	{store.ErrUserExists, http.StatusConflict, "name_taken"},
 }
 
 // fail answers a request that the store refused or could not serve.

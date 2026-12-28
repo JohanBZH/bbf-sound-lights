@@ -81,8 +81,8 @@ func TestOpenTwiceMigratesOnce(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		if v := schemaVersion(t, s); v != 1 {
-			t.Errorf("schema version = %d, want 1 (one migration file)", v)
+		if v := schemaVersion(t, s); v != 2 {
+			t.Errorf("schema version = %d, want 2 (two migration files)", v)
 		}
 		if !tableExists(t, s, "vote") {
 			t.Error("table vote is missing")

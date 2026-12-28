@@ -90,6 +90,18 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// Backup writes a complete copy of the database to a new file at path, while the service keeps
+// running. Copying the file with cp would not be safe: the latest writes sit in a second file,
+// the journal, and a copy taken between two of them can be unusable. VACUUM INTO is SQLite's
+// own way: it reads a consistent picture of the data and writes it as one tidy file. It fails
+// if the file already exists, so a backup is never overwritten by mistake.
+func (s *Store) Backup(ctx context.Context, path string) error {
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		return fmt.Errorf("backup to %s: %w", path, err)
+	}
+	return nil
+}
+
 // Ping answers nil when the database can be read. It is what /healthz will call.
 func (s *Store) Ping(ctx context.Context) error {
 	var one int

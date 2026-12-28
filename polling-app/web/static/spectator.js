@@ -34,6 +34,7 @@
   let askAgain = false // told of a change while a request was already on its way
   let stream = null // the EventSource, while this browser is in a room
   let live = false // the stream has delivered something since it was opened
+  let opened = 0 // how many times a stream was opened by this page
   let votes = 0 // how many votes were acknowledged; see refresh
 
   // ---------- Talking to the server ----------
@@ -231,7 +232,9 @@
   // any request to this site.
   function listen() {
     if (stream || !window.EventSource) return
-    stream = new EventSource('/api/events')
+    // "again" lets the service count the reconnections made here; those the browser makes
+    // by itself are recognised by a header it adds.
+    stream = new EventSource(opened++ ? '/api/events?again' : '/api/events')
     stream.addEventListener('state', () => {
       live = true
       refresh()
@@ -282,10 +285,14 @@
       show('full')
     } else {
       show('join')
+      // 429: too many wrong codes came from this phone's address, which on mobile data
+      // may be shared with other phones. Saying "wrong code" would be untrue.
       el('join-error').textContent =
         answer === null
           ? 'Connexion impossible. Réessayez.'
-          : 'Ce code n’est pas le bon. Vérifiez les six chiffres.'
+          : answer.status === 429
+            ? 'Trop d’essais. Patientez une minute, puis réessayez.'
+            : 'Ce code n’est pas le bon. Vérifiez les six chiffres.'
     }
   }
 

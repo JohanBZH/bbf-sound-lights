@@ -8,7 +8,7 @@ people use it: spectators vote, the admin pushes the questions and watches every
 sees the results and proposes questions.
 
 Sections 1 to 4 say what it does, 5 to 10 how it is built, 11 to 14 how it is run. Where a
-fact comes from a source, the source is in section 17. Where it is my inference or opinion, it
+fact comes from a source, the source is in section 16. Where it is my inference or opinion, it
 says so.
 
 Three diagrams show the design; open them in a browser. They live in `docs/`, which git
@@ -22,42 +22,45 @@ ignores, with the JSON each one is built from:
 
 Decided by you on 2026-12-27:
 
-|                        | Decision                                                                                                                                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Language               | Go                                                                                                                                                     |
-| Server                 | an old machine at home, reached today over SSH and WireGuard                                                                                           |
-| Audience               | 50 to 150 spectators at once                                                                                                                           |
-| Domain                 | `missgameever.fun`, bought at Hostinger on 2026-12-27 (section 11.9)                                                                                   |
-| Network for the public | mobile data; the N300 stays reserved for the lights                                                                                                    |
-| Result rule (W7)       | "ex æquo" only on an exact tie; a single vote decides                                                                                                  |
-| Observability (W13)    | a small metrics dashboard; Scalar to document and try the endpoints                                                                                    |
-| Packaging (W14)        | a Docker container                                                                                                                                     |
-| History                | questions and results are kept in the database                                                                                                         |
-| Passwords              | Argon2id, 12 characters minimum                                                                                                                        |
-| MC                     | has an account; a phone or tablet can be remembered                                                                                                    |
-| Proposals              | the MC proposes questions and options; the admin accepts, edits, queues                                                                                |
-| Audience limit         | an admin setting, 150 by default                                                                                                                       |
-| Privacy notice         | a separate page behind a discreet link at the bottom of the spectator page                                                                             |
-| Desktop app (W16)      | one backend; web pages for the public, the MC and the admin; an admin panel in the desktop app as a second client of the same interface (section 10.5) |
-| Path to home (H)       | a Cloudflare Tunnel; the admin signs in through the same public door (section 11)                                                                      |
+|                             | Decision                                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Language                    | Go                                                                                                                                                     |
+| Server                      | an old machine at home, reached today over SSH and WireGuard                                                                                           |
+| Audience                    | 50 to 150 spectators at once                                                                                                                           |
+| Domain                      | `missgameever.fun`, bought at Hostinger on 2026-12-27 (section 11.9)                                                                                   |
+| Network for the public      | mobile data; the N300 stays reserved for the lights                                                                                                    |
+| Result rule (W7)            | "ex æquo" only on an exact tie; a single vote decides                                                                                                  |
+| Observability (W13)         | a small metrics dashboard; Scalar to document and try the endpoints                                                                                    |
+| Packaging (W14)             | a Docker container                                                                                                                                     |
+| History                     | questions and results are kept in the database                                                                                                         |
+| Passwords                   | Argon2id, 12 characters minimum, of any kind                                                                                                           |
+| MC                          | has an account; a phone or tablet can be remembered                                                                                                    |
+| Proposals                   | the MC proposes questions and options; the admin accepts, edits, queues                                                                                |
+| Audience limit              | an admin setting, 150 by default                                                                                                                       |
+| Privacy notice              | a separate page behind a discreet link at the bottom of the spectator page                                                                             |
+| Desktop app (W16)           | one backend; web pages for the public, the MC and the admin; an admin panel in the desktop app as a second client of the same interface (section 10.5) |
+| Path to home (H)            | a Cloudflare Tunnel; the admin signs in through the same public door (section 11)                                                                      |
+| Home machine                | Ubuntu 26, Docker already running on it                                                                                                                |
+| Show computer               | always has internet during a show, so the desktop panel can be the main admin screen                                                                   |
+| Per-phone votes (W18)       | deleted when the room closes; questions, counts and outcomes are kept                                                                                  |
+| Contact on the privacy page | "See the MC after the show", shown in French                                                                                                           |
 
 Settled from my recommendations. Each one is cheap to reverse; tell me which to overrule.
 
-|     | Decision                                                                                | Why          |
-| --- | --------------------------------------------------------------------------------------- | ------------ |
-| W2  | Phones are told by server-sent events, and fetch the state on every connection          | section 5.2  |
-| W3  | SQLite, through a driver written in Go                                                  | section 10.3 |
-| W4  | Join by a 6-digit code, or by a QR code that skips typing                               | section 5.4  |
-| W5  | A vote can be changed while the question is open; the last one counts                   | section 5.3  |
-| W6  | The MC sees the counts live                                                             |              |
-| W8  | Spectators never see the result on their phone                                          |              |
-| W10 | Admin pages in English like the desktop app, MC and spectator pages in French           |              |
-| W11 | Plain pages with a little plain JavaScript, no build step                               | section 10.4 |
-| W12 | Addresses appear in the service's request log, kept about 7 days, never in the database | section 8    |
-| W15 | A folder of this repository, `polling-app/`                                             | section 10.1 |
-| W17 | The admin interface is JSON from the first day, described by an OpenAPI document        | section 10.5 |
-| W18 | Per-phone votes are deleted when the room closes; the frozen counts are what stays      | section 6    |
-| W19 | The web admin is built first, the desktop panel second                                  | section 10.5 |
+|     | Decision                                                                         | Why          |
+| --- | -------------------------------------------------------------------------------- | ------------ |
+| W2  | Phones are told by server-sent events, and fetch the state on every connection   | section 5.2  |
+| W3  | SQLite, through a driver written in Go                                           | section 10.3 |
+| W4  | Join by a 6-digit code, or by a QR code that skips typing                        | section 5.4  |
+| W5  | A vote can be changed while the question is open; the last one counts            | section 5.3  |
+| W6  | The MC sees the counts live                                                      |              |
+| W8  | Spectators never see the result on their phone                                   |              |
+| W10 | Admin pages in English like the desktop app, MC and spectator pages in French    |              |
+| W11 | Plain pages with a little plain JavaScript, no build step                        | section 10.4 |
+| W12 | The service records no address, neither in its database nor in its log           | section 8    |
+| W15 | A folder of this repository, `polling-app/`                                      | section 10.1 |
+| W17 | The admin interface is JSON from the first day, described by an OpenAPI document | section 10.5 |
+| W19 | The web admin is built first, the desktop panel second                           | section 10.5 |
 
 ## 1. Scope
 
@@ -201,6 +204,13 @@ reconnect by themselves. With 150 phones it means 150 idle connections, which is
 Go server (section 10.2). Polling stays as the fallback if a venue's network mangles long
 responses; because of 5.1, switching is a few lines on the page.
 
+How the service itself learns that the state changed: it looks. A small loop reads the room's
+version from the database four times a second and announces any change to the open streams.
+Whoever wrote the change (an admin request, a terminal command, a timer) reaches the phones
+without having to remember to say so; the price is a delay of up to a quarter of a second. And
+the stream is an accelerator, never a dependency: each page also asks for the state on a timer,
+every 10 seconds while its stream works and every 3 while it does not.
+
 Two details that cost an evening when missed. Anything between the phone and the service (a
 reverse proxy, a tunnel) may hold a response back until it is complete, and must be told not to
 for the event stream. Cloudflare's tunnel documents exactly that: it buffers unless the response
@@ -261,8 +271,7 @@ depend on the votes.
 That is what allows W18: when the room closes, the `vote` and `participant` rows of that room
 are deleted, and the questions keep their text, options, counts, outcome and dates. The reason
 is privacy at no cost to you: the rows that could show that one phone voted A then B then A
-across an evening are gone, and everything you asked to keep is still there. If you want the
-raw rows kept too, it is one line less; tell me.
+across an evening are gone, and everything you asked to keep is still there.
 
 A question waits without a room and receives its room when pushed. Asking a closed question
 again copies it into the waiting list as a new question, so the first result is never
@@ -284,6 +293,8 @@ Public
 Sign-in, for both accounts
 
 - `POST /api/session` with name, password and "remember"; `DELETE /api/session`; `GET /api/me`.
+  The desktop app adds `"token": true` and receives the session in the answer instead of a
+  cookie.
 
 MC (signed in as MC or admin)
 
@@ -294,7 +305,8 @@ Admin (signed in as admin)
 
 - Waiting list: list, create, edit, delete, reorder. Proposals: accept (with optional edits),
   reject.
-- Room: open, close, change the limit. Question: push, close, cancel.
+- Room: open, close, change the limit, the QR code as an image. Question: push, close, cancel,
+  ask again (a copy goes back to the waiting list).
 - `GET /api/admin/events`: counters and new proposals, live.
 - Accounts: create or reset the MC account. Devices: list, forget.
 - History: past rooms and their questions with results.
@@ -320,9 +332,8 @@ Passwords and sign-in
   runs at most two checks at once and queues the rest, and limits attempts per account and per
   address. It slows a guesser down but never locks the account: a lockout would let anyone keep
   the MC out by typing wrong passwords.
-- 12 characters minimum, of any kind, with no rule on composition; length is what counts. You
-  wrote "12 digits"; I read it as 12 characters. A password of 12 digits only is weak, and the
-  rule does not forbid it: use a phrase.
+- 12 characters minimum, of any kind, with no rule on composition; length is what counts. A
+  password of 12 digits only is weak, and the rule does not forbid it: use a phrase.
 - The first admin account is created by a command run on the server, which asks for the
   password. The admin creates the MC account from the admin page.
 
@@ -330,8 +341,9 @@ Sessions and remembered devices
 
 - Signing in creates a session: a long random identifier, stored hashed on the server, sent to
   the browser as a cookie that scripts cannot read, sent only over HTTPS and only to this site.
-  A plain session lasts 12 hours. A remembered device lasts 90 days, extended each time it is
-  used.
+  A plain session lasts 12 hours. A remembered device lasts 90 days, extended when it is used
+  (at most once an hour, to spare a write per request). Changing a password signs every device
+  of that account out.
 - A random identifier needs only a fast hash (SHA-256), unlike a password: it cannot be
   guessed, so there is nothing to slow down.
 - The admin page lists the remembered devices with a label ("iPad, Safari"), the date of last
@@ -352,18 +364,32 @@ Requests
   Question text, including what the MC proposes, is always inserted as text, never as HTML.
 - No third-party script, font or analytics. The typeface and the Scalar page's script are
   served by the service itself.
-- Rate limits: per token for votes, per address (generous) for joins and sign-ins, per account
-  for proposals. Behind a proxy or a tunnel the service sees the intermediary's address: the
-  real one is read from the header the intermediary adds, and only because nothing else can
-  reach the service.
+- Rate limits, each a bucket that holds a few requests and refills at a steady pace: sign-in,
+  10 then one per 30 s per address and 20 then one per 15 s per account; wrong join codes, 30
+  then one per 10 s per address (right codes cost nothing, so a full house arriving through
+  one operator's shared address is not slowed); votes, 20 then two per second per phone;
+  proposals, 10 then one per 20 s per account. A refusal is a 429 with the time to wait. The
+  figures are constants in `internal/httpapi/limits.go`. The limit per account has a price: a
+  sustained attack from many addresses on the MC's name can delay the MC's own sign-in. A
+  remembered device does not sign in again and is not affected.
+- Behind a proxy or a tunnel the service sees the intermediary's address: the real one is read
+  from the header named by `POLLING_CLIENT_ADDRESS`, and only because nothing else can reach
+  the service. An IPv6 address is counted by its /64, the block one subscriber receives.
+- Every answer carries a content security policy that allows scripts, styles and fonts from
+  the service itself and nothing inline, plus the usual headers against framing and type
+  guessing; over HTTPS, the header that tells browsers to refuse plain HTTP for a year.
 
 Privacy
 
-- No personal data is asked from spectators. The token is random and stored hashed. Addresses
-  are not written to the database; they appear in the request log, kept about 7 days.
-  Per-phone votes are deleted when the room closes.
-- The privacy page says this in a few lines, names the host of the service and Cloudflare, the
-  intermediary that carries the traffic. Opinion: this keeps the service on
+- No personal data is asked from spectators. The token is random and stored hashed. The
+  service records no address: not in the database, and not in its request log, which holds the
+  method, the path, the status and the duration. An address is used in memory only, to limit
+  how often one source may try a code or a password. Per-phone votes are deleted when the room
+  closes.
+- The privacy page says this in a few lines, and names Cloudflare, the intermediary that
+  carries the traffic and does see addresses, as any host would. Its contact line is
+  configuration (`POLLING_CONTACT`); for this show: « Adressez-vous au maître de cérémonie
+  après le spectacle ». Opinion: this keeps the service on
   the light side of data-protection rules; I am not giving legal advice.
 - The admin and MC pages show counts, never tokens.
 
@@ -372,9 +398,13 @@ The machine
 - The service runs in a container as an unprivileged user, on a read-only file system, with no
   Linux capability, and sees one directory: its database. The disk you share over WireGuard is
   never mounted into it.
-- By default a container can still open connections to the other machines of your home
-  network. A firewall rule on the host forbids it: the container may answer its intermediary
-  and nothing else. This matters with both options of section 11.
+- The service's Docker network is declared internal: it has no route out, neither to the
+  internet nor to the other machines of your home network, and only `cloudflared` sits on it.
+  Verified on the laptop.
+- `cloudflared` needs the internet, and by default a container that has it can also reach the
+  home network. A firewall rule on the host forbids that (`deploy/firewall.sh`). It is a
+  second line: it matters only if `cloudflared` itself were taken over. Written, not tried on
+  the server.
 
 ## 9. Quality targets
 
@@ -505,12 +535,9 @@ The web admin is not thrown away when the panel exists. It is the way to test th
 alone, the place for rare tasks (accounts, devices, history), and the fallback when the show
 computer has no internet: the admin then runs the vote from a phone.
 
-That last point is the real constraint of the desktop panel, more than the code. During a show
-the computer is on the N300 for the lights, which has no internet. The panel needs a second
-connection at the same time, for example a phone sharing its mobile data over USB, with the
-routes set so the lights stay on the N300. It works in principle and must be tried on your
-machine before a show relies on it. It is the same note as in the lights specification,
-section 4.
+You confirmed that the show computer always has internet during a show, next to the N300 used
+for the lights. The desktop panel can therefore be the main admin screen, and the web admin
+from a phone stays the fallback for the evening when that connection fails.
 
 Order (W19): the service and its web admin first, the desktop panel after. The panel needs the
 interface to have stopped moving, and the web admin makes a show possible before the panel
@@ -528,7 +555,7 @@ durations: open streams by role, phones joined against the limit, votes in the l
 requests and errors in the last five minutes, the median and 95th percentile of the time to
 record a vote, stream reconnections, the size of the database file, uptime, version, number of
 goroutines, memory in use. `GET /api/admin/metrics` returns them as JSON and the status page
-redraws every two seconds. They reset when the service restarts, which is acceptable for
+redraws every two seconds while it is shown. They reset when the service restarts, which is acceptable for
 watching one show.
 
 The usual industry answer is different: expose the same figures in the Prometheus format and
@@ -540,9 +567,12 @@ changes nothing else.
 Documentation. `api/openapi.yaml` is an OpenAPI 3.1 document written by hand: every route, its
 parameters, its answers, who may call it. Scalar is a page that reads such a document and shows
 it as a reference with a "try it" panel that sends real requests. It is one script and one line
-of configuration. The script is copied into the service at a fixed version and served by it,
-not loaded from a public address, to keep the rule "no third-party script". The page is
-reserved to the admin.
+of configuration. The script is copied into the service at a fixed version (1.89.0, in
+`web/static/vendor/scalar`) and served by it, not loaded from a public address, to keep the
+rule "no third-party script". It weighs 4.9 MB, about as much as the rest of the program; its
+telemetry and assistant features are switched off, and in the browser check the page made no
+request to another site. The page is reserved to the admin and is the only one whose content
+policy allows inline styles, which Scalar needs.
 
 Two cautions. A hand-written document drifts from the code unless something checks it: a test
 compares the registered routes with the document and fails on any difference. And "try it" on
@@ -792,7 +822,7 @@ The domain is configuration, never code. The service reads its public address fr
 environment (for the link inside the QR code, the origin check of section 8 and the cookies),
 so the same binary runs on `localhost` during development and in the tests.
 
-To do once, before step 9 of section 16, in this order:
+To do once, before step 9 of section 15, in this order:
 
 1. Create a Cloudflare account and add `missgameever.fun` to it, on the free plan. Cloudflare
    shows two name servers.
@@ -821,7 +851,10 @@ read-only file system (section 8); its database is the only writable directory, 
 volume.
 
 A Compose file describes the whole: the service and `cloudflared`. Only `cloudflared` can
-reach the service; no port is published on the machine. If you ever move to A, `cloudflared` is
+reach the service; no port is published on the machine. The tunnel's routing rule is a file
+of the repository (`deploy/cloudflared.yml`) rather than a setting in Cloudflare's dashboard:
+it is versioned with the rest and can be checked without an account. The other way, a tunnel
+created in the dashboard and run with a token, is fewer steps and works as well. If you ever move to A, `cloudflared` is
 replaced by Caddy (current release 2.11.9), which obtains and renews the certificate by itself;
 its documented behaviour is to pass an event stream through, reports of exceptions exist, so
 its configuration would say so explicitly.
@@ -833,10 +866,15 @@ migrate the database at start, and the previous version refuses a database newer
 (section 10.3), so going back means putting the copy back too. Configuration and secrets (the tunnel's token, the path of the database) come
 from the environment and are never committed. The variables are listed by `server help`; in
 production `POLLING_PUBLIC_URL` is `https://missgameever.fun`, which also switches the cookies
-to HTTPS only. The privacy page promises that the request log is kept about seven days: the
-Compose file must cap the container's log accordingly. The first admin account is created once by a
+to HTTPS only. The Compose file caps the size of the container's log. The first admin account is created once by a
 command inside the container. A nightly copy of the database file is the backup; it now holds
 the history as well as the waiting list.
+
+The image holds one file, so the program carries its own tools: `server healthcheck` is what
+Docker runs to ask whether the service is well, `server backup` copies the database while the
+service runs, `server restore` puts a copy back. The files and the steps of a first
+deployment are in `polling-app/deploy/README.md`, which also lists what was verified on the
+laptop and what could not be.
 
 A pipeline that builds and deploys on push is a natural later exercise for this service. It
 does not bring back the CI you removed from the desktop app.
@@ -874,25 +912,7 @@ acknowledged vote is lost.
 - The join screen (address, code, QR code) and the result on the audience window of the
   desktop app, with the "Choix" screens that already exist.
 
-## 15. Still open
-
-Nothing structural. The domain is bought. To do on your side before step 9 of section 16:
-create a Cloudflare account and point the domain's name servers to it, following the six steps
-of section 11.9.
-
-Questions only you can answer; none blocks the first steps of section 16:
-
-1. "12 digits": 12 characters of any kind, as I assumed? yes
-2. What does the home machine run (which Linux, which processor, how much memory), is Docker
-   already on it, and is it switched on all the time? ubuntu 26 / docker already running
-3. Can the show computer have internet during a show, next to the N300? It decides whether the
-   desktop panel can be the main admin screen or stays a comfort. yes, always.
-4. Per-phone votes deleted when the room closes (W18): agreed, or keep them? Built as
-   "deleted" in the meantime. agreed
-5. What should the privacy page show as contact (a name, and a way to reach it)? It is one
-   line of configuration, `POLLING_CONTACT`; left empty, the page shows no contact paragraph. "See the MC after the show"
-
-## 16. Order of work
+## 15. Order of work
 
 Each step ends with something that runs and is tested.
 
@@ -910,7 +930,10 @@ Each step ends with something that runs and is tested.
 10. The load test through the real path, then a rehearsal with ten real phones on mobile data.
 11. The admin panel in the desktop app.
 
-## 17. Sources and what is not verified
+State on 2026-12-28: steps 1 to 8 are done. Step 9 is prepared and rehearsed on the laptop,
+rollback included; the deployment itself needs the Cloudflare account and the server.
+
+## 16. Sources and what is not verified
 
 Read on 2026-12-27 unless noted. Prices are snapshots, not quotes.
 
@@ -932,6 +955,10 @@ Read on 2026-12-27 unless noted. Prices are snapshots, not quotes.
   responses that look third-party are described at
   https://snowplow.io/blog/tracking-cookies-length
 - Scalar's plain HTML integration: https://scalar.com/products/api-references/integrations/html-js
+  The copy in the repository is `dist/browser/standalone.js` of the npm package
+  `@scalar/api-reference` 1.89.0, unchanged.
+- `cloudflared` 2026.12.2, the current tag of its image on 2026-12-28:
+  https://hub.docker.com/r/cloudflare/cloudflared/tags
 - Cloudflare: a domain kept on other name servers needs a Business plan:
   https://developers.cloudflare.com/dns/zone-setups/partial-setup/
 - Tailscale Funnel: the relays do not decrypt, names under its own domain only, unpublished
@@ -943,8 +970,9 @@ Not verified: that Cloudflare's free plan still includes tunnels on the day you 
 its exact idle limit; the renewal price of the domain; your home line (address of its own or shared, how
 stable); the idle power of your machine and your electricity price, both assumed in 11.4; that
 a remembered session really lasts 90 days on your iPad (the sources say it should, since the
-cookie is set by the server; sign in, wait more than a week, look); the size and exact file of
-the Scalar script to copy into the service; the behaviour of Safari with an event stream when
+cookie is set by the server; sign in, wait more than a week, look); the behaviour of Safari with an event stream when
 the device sleeps (the design of 5.1 makes the answer unimportant, and the rehearsal checks
 it); how each mobile operator treats long responses in your venues; the Argon2id timings on
-your machine.
+your machine (66 ms on the laptop with the starting values, which says nothing of the
+server); everything that needs Cloudflare or the server, listed at the end of
+`polling-app/deploy/README.md`.

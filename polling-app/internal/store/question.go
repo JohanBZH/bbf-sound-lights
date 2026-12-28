@@ -24,20 +24,23 @@ type Question struct {
 	ClosedAt time.Time     // the zero time until closed or cancelled
 	Counts   []int         // nil until closed or cancelled, then one count per option
 	Outcome  *vote.Outcome // nil until closed. A pointer, because nil can say "none yet"
+	// ProposedBy is the account that proposed the question, 0 when the admin wrote it.
+	ProposedBy int64
 }
 
-const questionColumns = "id, text, options, position, status, room, opened_at, closed_at, counts, outcome"
+const questionColumns = "id, text, options, position, status, room, opened_at, closed_at, counts, outcome, proposed_by"
 
 func scanQuestion(row scanner) (Question, error) {
 	var (
 		q               Question
 		options, status string
 		room            sql.NullInt64
+		proposer        sql.NullInt64
 		opened, closed  sql.NullInt64
 		counts, outcome sql.NullString
 	)
 	err := row.Scan(&q.ID, &q.Text, &options, &q.Position, &status,
-		&room, &opened, &closed, &counts, &outcome)
+		&room, &opened, &closed, &counts, &outcome, &proposer)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Question{}, ErrNotFound
 	}
@@ -47,6 +50,7 @@ func scanQuestion(row scanner) (Question, error) {
 
 	q.Status = vote.Status(status)
 	q.RoomID = room.Int64 // 0 when the column is NULL
+	q.ProposedBy = proposer.Int64
 	if opened.Valid {
 		q.OpenedAt = fromUnix(opened.Int64)
 	}
@@ -105,8 +109,10 @@ func (s *Store) AddQuestion(ctx context.Context, content vote.Question) (Questio
 		if err != nil {
 			return err
 		}
-		added, err = questionByID(ctx, tx, id)
-		return err
+		if added, err = questionByID(ctx, tx, id); err != nil {
+			return err
+		}
+		return bumpStaff(ctx, tx)
 	})
 	return added, err
 }

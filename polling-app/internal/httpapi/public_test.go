@@ -49,7 +49,7 @@ func TestJoin(t *testing.T) {
 		}
 	}
 	if strings.Contains(cookie, "Secure") {
-		t.Errorf("cookie %q is marked Secure although SecureCookies is off", cookie)
+		t.Errorf("cookie %q is marked Secure although the public address is plain HTTP", cookie)
 	}
 
 	// Joining again: same browser, same place, no new cookie.
@@ -78,7 +78,7 @@ func TestJoinAFullRoom(t *testing.T) {
 }
 
 func TestCookieIsSecureInProduction(t *testing.T) {
-	s := newService(t, func(cfg *httpapi.Config) { cfg.SecureCookies = true })
+	s := newService(t, func(cfg *httpapi.Config) { cfg.PublicURL = mustURL(t, "https://vote.example.org") })
 	room := s.openRoom(10)
 	a := s.phone().post("/api/join", map[string]string{"code": room.Code})
 	if cookie := a.header.Get("Set-Cookie"); !strings.Contains(cookie, "Secure") {
@@ -301,7 +301,7 @@ func TestTheLogHoldsNoCode(t *testing.T) {
 // because cookies and redirects are then handled as a browser would.
 func TestHandlerWithoutANetwork(t *testing.T) {
 	s := newService(t)
-	api, err := httpapi.New(httpapi.Config{Store: s.store, Hub: s.hub, Logger: discard()})
+	api, err := httpapi.New(httpapi.Config{Store: s.store, Hub: s.hub, Staff: s.staff, Hasher: s.hasher, Logger: discard()})
 	if err != nil {
 		t.Fatal(err)
 	}

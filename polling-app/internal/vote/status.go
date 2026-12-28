@@ -73,6 +73,24 @@ func Next(from Status, a Action) (Status, error) {
 	return to, nil
 }
 
+// CheckEdit says whether the text and options of a question may still be changed, or the
+// question deleted: only while it waits. Once pushed, it is part of what the public saw.
+func CheckEdit(s Status) error {
+	if s != Waiting {
+		return fmt.Errorf("%w: a question that is %s cannot be edited or deleted", ErrNotAllowed, s)
+	}
+	return nil
+}
+
+// CheckAgain says whether a question may be asked again. Asking again makes a copy in the
+// waiting list, so the first result is never overwritten.
+func CheckAgain(s Status) error {
+	if s != Closed && s != Cancelled {
+		return fmt.Errorf("%w: only a closed or cancelled question can be asked again", ErrNotAllowed)
+	}
+	return nil
+}
+
 // Errors that refuse a push for a reason outside the question itself.
 var (
 	ErrRoomClosed  = errors.New("the room is not open")

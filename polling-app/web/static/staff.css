@@ -1,0 +1,497 @@
+/* The admin's and the MC's pages. The stone and the lettering of the public pages, with a
+   plain typeface for everything that is read quickly or typed. */
+
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/cinzel-latin-700-normal.woff2) format('woff2');
+}
+
+:root {
+  --ink: #f4f1ea;
+  --ink-soft: rgba(244, 241, 234, 0.7);
+  --ink-faint: rgba(244, 241, 234, 0.28);
+  --stone: #1a1b1e;
+  --slab: #232529;
+  --alert: #ffb4a8;
+  --gold: #e3c27a;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body.staff {
+  margin: 0;
+  min-height: 100dvh;
+  padding: 0 1rem 3rem;
+  color: var(--ink);
+  background: var(--stone);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+h1,
+h2 {
+  margin: 0 0 0.75rem;
+  font-family: 'Cinzel', Georgia, serif;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+
+h2 {
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+p {
+  margin: 0 0 0.6rem;
+}
+
+a {
+  color: var(--ink);
+}
+
+/* ---------- Frame ---------- */
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--ink-faint);
+  margin-bottom: 1rem;
+}
+
+.who {
+  margin-left: auto;
+  color: var(--ink-soft);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.tabs a {
+  padding: 0.5rem 0.6rem;
+  color: var(--ink-soft);
+}
+
+.card {
+  background: var(--slab);
+  border: 1px solid var(--ink-faint);
+  border-radius: 6px;
+  padding: 1rem 1.1rem;
+  margin-bottom: 1rem;
+}
+
+.card--narrow {
+  max-width: 24rem;
+  margin: 12vh auto 0;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(16rem, 20rem) 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+/* ---------- Forms and buttons ---------- */
+
+label {
+  display: block;
+  margin-bottom: 0.7rem;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+label.check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+input:not([type='checkbox']),
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.6rem 0.7rem;
+  color: var(--ink);
+  background: var(--stone);
+  border: 1px solid var(--ink-faint);
+  border-radius: 4px;
+  font: inherit;
+}
+
+input[type='checkbox'] {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+.row label {
+  margin-bottom: 0;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.9rem;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--ink-faint);
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.primary {
+  color: var(--stone);
+  background: var(--ink);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+button.danger {
+  color: var(--alert);
+  border-color: var(--alert);
+}
+
+/* A pressed tab is shown by more than colour: a filled background and an underline. */
+.tabs button[aria-pressed='true'] {
+  background: var(--slab);
+  border-color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.error,
+.notice,
+.problem {
+  color: var(--alert);
+}
+
+.notice,
+.problem {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--alert);
+  border-radius: 4px;
+  margin: 0.75rem 0;
+}
+
+.hint {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.badge:not(:empty) {
+  display: inline-block;
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  margin-left: 0.2rem;
+  color: var(--stone);
+  background: var(--gold);
+  border-radius: 1rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.tag {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--ink-faint);
+  border-radius: 1rem;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.tag--accepted {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+.tag--rejected {
+  text-decoration: line-through;
+}
+
+/* ---------- The room ---------- */
+
+.code {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 2.6rem;
+  letter-spacing: 0.12em;
+  margin: 0 0 0.25rem;
+}
+
+.qr {
+  display: block;
+  width: 100%;
+  max-width: 15rem;
+  height: auto;
+  margin: 0.75rem 0;
+  /* A QR code needs a light margin around it to be read; the picture has it, this keeps it
+     visible on the dark page. */
+  background: #fff;
+  border-radius: 4px;
+}
+
+.big {
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.question {
+  font-size: 1.1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.outcome {
+  font-family: 'Cinzel', Georgia, serif;
+  color: var(--gold);
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Bars ---------- */
+
+.bars {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(6rem, 14rem) 1fr 3ch;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.bars__name {
+  overflow-wrap: anywhere;
+}
+
+.bars__count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+progress {
+  appearance: none;
+  width: 100%;
+  height: 0.9rem;
+  border: 0;
+  border-radius: 2px;
+  background: var(--ink-faint);
+  overflow: hidden;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--ink-faint);
+}
+
+progress::-webkit-progress-value {
+  background: var(--ink);
+}
+
+progress::-moz-progress-bar {
+  background: var(--ink);
+}
+
+/* ---------- Lists and tables ---------- */
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.list {
+  counter-reset: place;
+}
+
+.list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--ink-faint);
+}
+
+.list > li:first-child {
+  border-top: 0;
+}
+
+.list__body {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.list__body p {
+  margin: 0;
+}
+
+ol.list > li:not(.hint) .question::before {
+  counter-increment: place;
+  content: counter(place) '. ';
+  color: var(--ink-soft);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.table th,
+.table td {
+  padding: 0.5rem 0.6rem 0.5rem 0;
+  text-align: left;
+  border-top: 1px solid var(--ink-faint);
+  vertical-align: middle;
+}
+
+.table th {
+  border-top: 0;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1.5rem;
+  margin: 0 0 0.75rem;
+}
+
+.figures dt {
+  color: var(--ink-soft);
+}
+
+.figures dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- The MC's page: read at arm's length ---------- */
+
+.staff--mc {
+  font-size: 1.1rem;
+}
+
+.stage {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding-top: 1rem;
+}
+
+.staff--mc #question-text {
+  font-size: clamp(1.5rem, 4.5vw, 2.6rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  margin-bottom: 1.25rem;
+}
+
+.eyebrow {
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.85rem;
+}
+
+.idle {
+  margin-top: 20vh;
+  text-align: center;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 1.4rem;
+  color: var(--ink-soft);
+}
+
+.staff--mc .bars {
+  gap: 0.8rem;
+}
+
+.staff--mc .bars li {
+  font-size: clamp(1.1rem, 3vw, 1.6rem);
+  grid-template-columns: minmax(7rem, 18rem) 1fr 4ch;
+}
+
+.staff--mc progress {
+  height: 1.4rem;
+}
+
+/* The leading option of a closed vote: marked by a symbol and weight, not by colour alone. */
+.bars__lead .bars__name {
+  font-weight: 700;
+}
+
+.bars__lead .bars__name::before {
+  content: '▸ ';
+  color: var(--gold);
+}
+
+.staff--mc .outcome {
+  font-size: clamp(1.4rem, 4vw, 2.2rem);
+  margin-top: 1rem;
+}

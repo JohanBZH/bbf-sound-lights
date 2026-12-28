@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/auth"
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/httpapi"
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/hub"
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/store"
@@ -26,11 +28,38 @@ import (
 // handlers, and a real HTTP server on a free port of this machine. Nothing is faked, so a test
 // that passes here says the route works, from the bytes on the wire to the row on disk.
 type service struct {
-	t     *testing.T
-	store *store.Store
-	hub   *hub.Hub
-	url   string
-	logs  *syncBuffer
+	t      *testing.T
+	store  *store.Store
+	hub    *hub.Hub
+	staff  *hub.Hub
+	hasher *auth.Hasher
+	api    *httpapi.Server
+	url    string
+	logs   *syncBuffer
+}
+
+// quickHasher checks passwords with the cheapest settings allowed: a millisecond instead of
+// a third of a second. What these tests check does not depend on the cost.
+func quickHasher(t *testing.T) *auth.Hasher {
+	t.Helper()
+	params, err := auth.ParseParams("m=8192,t=1,p=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := auth.NewHasher(params, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func mustURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }
 
 // syncBuffer is a bytes.Buffer that several goroutines may use at once. The handlers write the
@@ -62,7 +91,8 @@ func newService(t *testing.T, change ...func(*httpapi.Config)) *service {
 
 func newServiceWith(t *testing.T, lim limits, change ...func(*httpapi.Config)) *service {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	st, err := store.Open(t.Context(), dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -77,12 +107,23 @@ func newServiceWith(t *testing.T, lim limits, change ...func(*httpapi.Config)) *
 			return hub.Event{Room: room, Version: version, Open: open}, err
 		},
 		func(error) {})
+	staff := hub.New()
+	go staff.Watch(t.Context(), 5*time.Millisecond,
+		func(ctx context.Context) (hub.Event, error) {
+			version, err := st.StaffPulse(ctx)
+			return hub.Event{Version: version}, err
+		},
+		func(error) {})
 
 	logs := &syncBuffer{}
 	cfg := httpapi.Config{
 		Store:  st,
 		Hub:    h,
-		Logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Staff:  staff,
+		Hasher: quickHasher(t),
+
+		DatabasePath: dbPath,
+		Logger:       slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	}
 	for _, f := range change {
 		f(&cfg)
@@ -96,7 +137,7 @@ func newServiceWith(t *testing.T, lim limits, change ...func(*httpapi.Config)) *
 	srv.Config.WriteTimeout = lim.write
 	srv.Start()
 	t.Cleanup(srv.Close)
-	return &service{t: t, store: st, hub: h, url: srv.URL, logs: logs}
+	return &service{t: t, store: st, hub: h, staff: staff, hasher: cfg.Hasher, api: api, url: srv.URL, logs: logs}
 }
 
 func (s *service) openRoom(limit int) store.Room {
@@ -172,7 +213,12 @@ func (p *phone) do(method, path string, body any, headers ...string) answer {
 		}
 		reader = bytes.NewReader(encoded)
 	}
-	req, err := http.NewRequestWithContext(p.t.Context(), method, p.base+path, reader)
+	// No ordinary request takes seconds. The limit turns a mistake that would hang the
+	// whole suite, such as a route answering with a stream it should have refused, into a
+	// failure that names the request.
+	ctx, cancel := context.WithTimeout(p.t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, p.base+path, reader)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -243,10 +289,19 @@ type stream struct {
 // listen opens the event stream of this phone and fails the test if the server refuses.
 func (p *phone) listen() *stream {
 	p.t.Helper()
+	return p.listenTo("/api/events")
+}
+
+// listenTo opens the event stream at path. Extra headers come in pairs: name, value.
+func (p *phone) listenTo(path string, headers ...string) *stream {
+	p.t.Helper()
 	ctx, cancel := context.WithCancel(p.t.Context())
-	req, err := http.NewRequestWithContext(ctx, "GET", p.base+"/api/events", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", p.base+path, nil)
 	if err != nil {
 		p.t.Fatal(err)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
@@ -353,4 +408,90 @@ func eventually(t *testing.T, what string, condition func() bool) {
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
+}
+
+// ---------- Accounts ----------
+
+const (
+	adminName     = "Johan"
+	mcName        = "Maître"
+	goodPassword  = "une phrase assez longue"
+	otherPassword = "une autre phrase longue"
+)
+
+// account creates an account straight in the database, as the "server admin" command does.
+func (s *service) account(name string, role auth.Role, password string) store.User {
+	s.t.Helper()
+	record, err := s.hasher.Hash(s.t.Context(), password)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	u, err := s.store.CreateUser(s.t.Context(), name, role, record)
+	if err != nil {
+		s.t.Fatalf("create account %s: %v", name, err)
+	}
+	return u
+}
+
+// signIn returns a browser signed in as name.
+func (s *service) signIn(name, password string, remember bool) *phone {
+	s.t.Helper()
+	p := s.phone()
+	a := p.post("/api/session", map[string]any{"name": name, "password": password, "remember": remember})
+	if a.status != http.StatusOK {
+		s.t.Fatalf("sign in as %s: status %d, body %s", name, a.status, a.body)
+	}
+	return p
+}
+
+// admin creates the admin account and returns a browser signed in with it.
+func (s *service) admin() *phone {
+	s.t.Helper()
+	s.account(adminName, auth.Admin, goodPassword)
+	return s.signIn(adminName, goodPassword, false)
+}
+
+// mc creates the MC account and returns a browser signed in with it.
+func (s *service) mc() *phone {
+	s.t.Helper()
+	s.account(mcName, auth.MC, goodPassword)
+	return s.signIn(mcName, goodPassword, true)
+}
+
+func (p *phone) put(path string, body any) answer { p.t.Helper(); return p.do("PUT", path, body) }
+func (p *phone) del(path string) answer           { p.t.Helper(); return p.do("DELETE", path, nil) }
+
+// field reads a value inside a JSON answer by its path: field(a, "room", "code").
+func field(a answer, path ...string) any {
+	var v any = a.json
+	for _, key := range path {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v = m[key]
+	}
+	return v
+}
+
+// list reads an array inside a JSON answer.
+func list(a answer, path ...string) []any {
+	l, _ := field(a, path...).([]any)
+	return l
+}
+
+// num reads a number inside a JSON answer. JSON numbers arrive as float64.
+func num(a answer, path ...string) float64 {
+	n, _ := field(a, path...).(float64)
+	return n
+}
+
+// cookie finds a cookie the server set in this answer.
+func (a answer) cookie(name string) *http.Cookie {
+	for _, c := range (&http.Response{Header: a.header}).Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
 }

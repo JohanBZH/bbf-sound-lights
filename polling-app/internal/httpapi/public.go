@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/store"
@@ -64,7 +66,17 @@ func (s *Server) handleJoin(w http.ResponseWriter, r *http.Request) {
 		hash = store.HashToken(token)
 	}
 
+	// Only wrong codes are counted against an address: see limit.Limiter.Charge for why
+	// the count is taken after the fact.
+	from := s.address(r)
+	if blocked, wait := s.limits.wrongCode.Blocked(from); blocked {
+		s.tooMany(w, r, wait)
+		return
+	}
 	if _, err := s.store.Join(r.Context(), code, hash); err != nil {
+		if errors.Is(err, store.ErrWrongCode) {
+			s.limits.wrongCode.Charge(from)
+		}
 		s.fail(w, r, err)
 		return
 	}
@@ -122,10 +134,16 @@ func (s *Server) handleVote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// When Vote returns nil the vote is on disk. Only then is the phone told "recorded".
+	if !s.allow(w, r, s.limits.vote, string(hash)) {
+		return
+	}
+
+	start := time.Now()
 	if err := s.store.Vote(r.Context(), hash, *in.QuestionID, *in.Choice); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	s.metrics.Vote(time.Since(start))
 	s.writeJSON(w, r, http.StatusOK, in)
 }
 
