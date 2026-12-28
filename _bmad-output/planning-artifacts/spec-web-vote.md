@@ -811,12 +811,12 @@ today, and that it is a second thing to check before a show.
 Bought at Hostinger on 2026-12-27. Hostinger stays the registrar: it is where the domain is
 renewed and where its name servers are declared. Everything else moves to Cloudflare.
 
-The address of the service is the bare domain, `https://missgameever.fun`, for the three roles.
-This is a recommendation, with medium confidence: it is the shortest thing a spectator can type
-when the QR code does not scan. The alternative is a name under it, such as
-`vote.missgameever.fun`, which keeps the bare domain free for a page about the show. Changing
-later costs little: QR codes are made per room, and the only loss is that remembered devices
-sign in once more. To settle at step 9.
+The address of the service is the bare domain, `https://missgameever.fun`, for the three roles:
+spectators at `/`, the MC at `/mc`, the admin at `/admin`. Decided on 2026-12-28. Names of
+their own (`admin.missgameever.fun`, `mc.missgameever.fun`) were considered and not adopted:
+the service accepts writes from one origin, and separating them means routing by host, a list
+of allowed origins and one cookie per host. It would keep a flaw in the spectator page away
+from the admin session, which makes it a reasonable later exercise, not a need.
 
 The domain is configuration, never code. The service reads its public address from its
 environment (for the link inside the QR code, the origin check of section 8 and the cookies),
