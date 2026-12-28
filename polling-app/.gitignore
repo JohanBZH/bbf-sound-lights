@@ -1,3 +1,8 @@
 # The database of a local run, and a binary built by hand.
 /data/
 /server
+
+# Secrets and copies of the database, when the deployment files are tried on this machine.
+/deploy/.env
+/deploy/tunnel-credentials.json
+/deploy/backups/

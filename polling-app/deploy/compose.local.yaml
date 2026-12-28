@@ -1,0 +1,23 @@
+# To try the image on a laptop, without the tunnel. Added on top of compose.yaml:
+#
+#   docker build -t polling-app:local ..
+#   POLLING_VERSION=local TUNNEL_ID=none \
+#     docker compose -p polling-local -f compose.yaml -f compose.local.yaml up -d --wait polling
+#
+# then http://127.0.0.1:18474. The project name (-p) keeps its database apart from a real one.
+
+services:
+  polling:
+    environment:
+      POLLING_PUBLIC_URL: http://127.0.0.1:18474
+      # Nothing stands in front of the service here, so no header is believed.
+      POLLING_CLIENT_ADDRESS: ''
+    # A network that is internal cannot publish a port; a second, ordinary one can.
+    networks:
+      - inside
+      - local
+    ports:
+      - 127.0.0.1:18474:8080
+
+networks:
+  local:

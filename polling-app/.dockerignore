@@ -1,0 +1,12 @@
+# What the build does not need never reaches it: local databases, secrets, the deployment files.
+.git
+.gitignore
+.dockerignore
+Dockerfile
+data
+server
+deploy
+**/.env
+**/*.db
+**/*.db-wal
+**/*.db-shm
