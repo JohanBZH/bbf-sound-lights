@@ -1,0 +1,50 @@
+{{define "title"}}Le vote{{end}}
+
+{{define "head"}}
+    <script src="{{.Assets}}/spectator.js" defer></script>
+{{end}}
+
+{{define "content"}}
+    <!-- One section per screen. The script shows exactly one of them at a time. -->
+    <main class="stage">
+      <section id="screen-loading" class="screen">
+        <p class="kicker">Un instant…</p>
+        <noscript><p class="note">Cette page a besoin de JavaScript pour fonctionner.</p></noscript>
+      </section>
+
+      <section id="screen-join" class="screen" hidden>
+        <h1 class="title">Entrez le code</h1>
+        <form id="join-form" class="join" novalidate>
+          <label class="visually-hidden" for="code">Code à six chiffres</label>
+          <input id="code" class="code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]*"
+                 maxlength="7" autocomplete="off" autocapitalize="off" spellcheck="false" required />
+          <button id="join-button" class="button" type="submit">Entrer</button>
+        </form>
+        <p id="join-error" class="note note--alert" role="alert"></p>
+      </section>
+
+      <section id="screen-full" class="screen" hidden>
+        <h1 class="title">La salle est complète</h1>
+        <button id="full-retry" class="button" type="button">Réessayer</button>
+      </section>
+
+      <section id="screen-waiting" class="screen" hidden>
+        <p class="kicker">Patience</p>
+        <h1 class="title">La question arrive</h1>
+      </section>
+
+      <section id="screen-question" class="screen" hidden>
+        <h1 id="question-text" class="question"></h1>
+        <div id="options" class="options"></div>
+        <!-- Announced by screen readers when it changes. -->
+        <p id="vote-status" class="note" role="status" aria-live="polite"></p>
+        <button id="vote-retry" class="button button--small" type="button" hidden>Réessayer</button>
+      </section>
+
+      <section id="screen-closed" class="screen" hidden>
+        <h1 class="title">Le vote est clos</h1>
+      </section>
+    </main>
+
+    <p id="problem" class="problem" role="status" hidden>Connexion perdue, nouvelle tentative…</p>
+{{end}}

@@ -1,0 +1,22 @@
+{{/* The frame shared by every public page. Each page defines "title" and "content". */ -}}
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1a1b1e" />
+    {{- /* An empty icon: without it every browser asks for /favicon.ico and gets a 404. */}}
+    <link rel="icon" href="data:," />
+    <title>{{template "title" .}}</title>
+    <link rel="preload" href="{{.Assets}}/fonts/cinzel-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="{{.Assets}}/spectator.css" />
+    {{- block "head" .}}{{end}}
+  </head>
+  <body>
+    {{template "content" .}}
+    <footer class="foot">
+      {{- block "foot" .}}<a href="/confidentialite">Données personnelles</a>{{end -}}
+    </footer>
+  </body>
+</html>

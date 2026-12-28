@@ -1,0 +1,16 @@
+# What the tunnel does with a request, read by cloudflared. The rules are tried in order and
+# the last one must match everything.
+#
+# The tunnel's identifier is not here: it comes from TUNNEL_ID in .env. The credentials file
+# is not in the repository either: it is the tunnel's secret.
+
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  # "polling" is the name of the service in compose.yaml: Docker resolves it on the network
+  # the two share. Plain HTTP, since the request never leaves the machine at this point.
+  # The hostname is the one of POLLING_PUBLIC_URL: change both together.
+  - hostname: missgameever.fun
+    service: http://polling:8080
+  # Any other name pointed at this tunnel gets nothing.
+  - service: http_status:404

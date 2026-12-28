@@ -1,0 +1,20 @@
+# Puts the rules of firewall.sh back at each start of the machine, once Docker is up.
+#
+#   sudo install -m 755 firewall.sh /usr/local/sbin/polling-firewall
+#   sudo install -m 644 polling-firewall.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now polling-firewall
+
+[Unit]
+Description=Keep the vote's tunnel away from the home network
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/polling-firewall
+ExecStop=/usr/local/sbin/polling-firewall remove
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+{{define "title"}}Données personnelles{{end}}
+
+{{define "foot"}}<a href="/">Retour au vote</a>{{end}}
+
+{{define "content"}}
+    <main class="page">
+      <h1 class="page__title">Données personnelles</h1>
+
+      <p>Ce site sert à voter pendant le spectacle. Il ne vous demande ni nom, ni adresse, ni numéro de téléphone.</p>
+
+      <h2>Ce qui est enregistré</h2>
+      <p>Quand vous entrez le code, votre navigateur reçoit un identifiant tiré au hasard (un cookie nommé « voter »). Il sert à une seule chose&nbsp;: ne compter qu’un vote par téléphone. Le serveur n’en garde qu’une empreinte, qui ne permet pas de savoir qui vous êtes.</p>
+      <p>Pendant la soirée, vos choix sont rattachés à cet identifiant pour que vous puissiez les modifier. À la fin du spectacle, ce lien est effacé&nbsp;: seuls les totaux de chaque question sont conservés.</p>
+
+      <h2>Ce qui ne l’est pas</h2>
+      <p>Aucun compte, aucun traceur publicitaire, aucun outil de mesure d’audience, aucun contenu chargé depuis un autre site.</p>
+
+      <h2>Données techniques</h2>
+      <p>Le serveur n’enregistre pas votre adresse IP&nbsp;: ni dans sa base de données, ni dans son journal technique. Elle sert uniquement, le temps de la requête, à limiter les tentatives répétées depuis une même origine.</p>
+      <p>Le site est hébergé par l’organisateur du spectacle. Les échanges passent par Cloudflare, un intermédiaire technique qui protège le serveur et qui, comme tout hébergeur, voit passer votre adresse IP.</p>
+
+      {{with .Contact}}
+      <h2>Une question&nbsp;?</h2>
+      <p>{{.}}</p>
+      {{end}}
+    </main>
+{{end}}

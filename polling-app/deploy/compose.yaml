@@ -1,0 +1,92 @@
+# The whole service on the machine at home: the program and the tunnel that brings visitors to
+# it. Nothing here publishes a port: the machine answers nobody from outside.
+#
+#   docker compose up -d --wait        start, and wait until the service says it is well
+#   docker compose logs -f polling     follow its log
+#   docker compose down                stop (the database stays, in its volume)
+
+name: polling
+
+services:
+  polling:
+    image: polling-app:${POLLING_VERSION:?POLLING_VERSION is not set. The deployment script writes it in .env}
+    pull_policy: never # the image is brought by the deployment script, not by a registry
+    restart: unless-stopped
+    environment:
+      POLLING_PUBLIC_URL: ${POLLING_PUBLIC_URL:-https://missgameever.fun}
+      # Cloudflare writes the visitor's address in this header. Believing it is safe here and
+      # only here: the network below lets nothing but cloudflared reach the service.
+      POLLING_CLIENT_ADDRESS: CF-Connecting-IP
+      POLLING_CONTACT: ${POLLING_CONTACT:-Adressez-vous à la maîtresse de cérémonie après le spectacle.}
+      POLLING_ARGON2: ${POLLING_ARGON2:-m=65536,t=3,p=2}
+      POLLING_ROOM_IDLE: ${POLLING_ROOM_IDLE:-6h}
+    volumes:
+      # The only place the service can write. A named volume, kept by Docker in its own
+      # folder: no folder of the machine, and above all not the shared disk, is visible
+      # from inside.
+      - data:/data
+    networks:
+      - inside
+    user: '65532:65532'
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Two password checks at once take twice the m of POLLING_ARGON2 (128 MiB by default),
+    # on top of some 50 MiB for the rest. Raise this limit if you raise m.
+    mem_limit: 512m
+    pids_limit: 128
+    # The service gives its requests 10 seconds to finish when asked to stop.
+    stop_grace_period: 15s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run ${TUNNEL_ID:?TUNNEL_ID is not set in .env}
+    # Runs as the account that owns the credentials file on the machine, so that it can read
+    # it without the file being readable by everyone.
+    user: '${TUNNEL_UID:-1000}:${TUNNEL_GID:-1000}'
+    volumes:
+      - ./cloudflared.yml:/etc/cloudflared/config.yml:ro
+      - ./tunnel-credentials.json:/etc/cloudflared/credentials.json:ro
+    networks:
+      - inside
+      - outside
+    # Public resolvers, named here. Without this line Docker hands over the machine's own
+    # resolver, often the home router, which the firewall rule forbids this container.
+    dns:
+      - 1.1.1.1
+      - 1.0.0.1
+    depends_on:
+      polling:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
+    logging: *logging
+
+networks:
+  # internal: Docker gives this network no way out. The service can reach neither the internet
+  # nor the home network, and can be reached only by what sits on the same network.
+  inside:
+    internal: true
+  # cloudflared's way to Cloudflare. The bridge has a fixed name so that the firewall rule of
+  # deploy/firewall.sh can refer to it.
+  outside:
+    driver_opts:
+      com.docker.network.bridge.name: br-tunnel
+
+volumes:
+  data:

@@ -1,0 +1,322 @@
+/* The spectator pages. Same dark stone and white lettering as the audience screen of the
+   desktop app, sized for a phone held upright, down to 320 pixels wide.
+
+   No inline style and no inline script anywhere in the pages: a later step adds a content
+   security policy that forbids both. */
+
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/cinzel-latin-400-normal.woff2) format('woff2');
+}
+
+@font-face {
+  font-family: 'Cinzel';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/cinzel-latin-700-normal.woff2) format('woff2');
+}
+
+:root {
+  --ink: #f4f1ea;
+  --ink-soft: rgba(244, 241, 234, 0.68);
+  --ink-faint: rgba(244, 241, 234, 0.34);
+  --stone: #1a1b1e;
+  --alert: #ffb4a8;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Phones enlarge text in landscape unless told not to. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  background-color: var(--stone);
+  font-family:
+    'Cinzel', 'Trajan Pro', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+/* The stone, on a layer that stays put while the page scrolls. A fixed layer is used instead
+   of a fixed background, which phones handle badly. Fine grain, two faint patches of light and
+   a vignette, as on the audience screen. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-image:
+    radial-gradient(ellipse at 50% 40%, transparent 35%, rgba(0, 0, 0, 0.7) 100%),
+    radial-gradient(ellipse at 20% 20%, rgba(150, 154, 162, 0.1), transparent 55%),
+    radial-gradient(ellipse at 80% 75%, rgba(128, 118, 106, 0.09), transparent 50%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.78  0 0 0 0 0.78  0 0 0 0 0.8  0.42 0.42 0.42 0 -0.5'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- The vote ---------- */
+
+.stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem 1.25rem;
+}
+
+.screen {
+  width: 100%;
+  max-width: 30rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  text-align: center;
+  animation: appear 400ms ease-out both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen {
+    animation: none;
+  }
+}
+
+.kicker {
+  margin: 0;
+  font-size: 1rem;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.title,
+.question {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+  /* Lettering cut into the stone: a dark edge below, a soft shadow around. */
+  text-shadow:
+    0 0.04em 0 rgba(0, 0, 0, 0.7),
+    0 0 0.5em rgba(0, 0, 0, 0.6);
+}
+
+.title {
+  font-size: clamp(1.8rem, 8.5vw, 2.8rem);
+}
+
+/* A question may be 200 characters long: smaller than a title, and never cut. */
+.question {
+  font-size: clamp(1.35rem, 6vw, 2rem);
+}
+
+.note {
+  margin: 0;
+  min-height: 1.4em; /* keeps its place when empty, so nothing jumps when text arrives */
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.note--alert {
+  color: var(--alert);
+}
+
+.options {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.button,
+.option {
+  width: 100%;
+  min-height: 3.5rem; /* 56 pixels: comfortably above the 48 a thumb needs */
+  padding: 0.7rem 1rem;
+  border: 2px solid var(--ink-faint);
+  border-radius: 0.5rem;
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+
+.button:active,
+.option:active {
+  background: rgba(244, 241, 234, 0.14);
+}
+
+.button:focus-visible,
+.option:focus-visible,
+.code:focus-visible,
+.foot a:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.button:disabled,
+.option:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.button--small {
+  width: auto;
+  min-height: 3rem;
+  padding: 0.5rem 1.5rem;
+  font-size: 1.05rem;
+}
+
+/* The recorded choice: light on dark becomes dark on light, and a tick is added in front, so
+   the choice is never shown by colour alone. */
+.option[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--stone);
+}
+
+.option[aria-pressed='true']::before {
+  content: '✓\00a0';
+}
+
+/* Being sent: neither chosen nor idle. */
+.option--sending {
+  border-style: dashed;
+  border-color: var(--ink);
+  opacity: 1 !important;
+}
+
+/* ---------- Joining ---------- */
+
+.join {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.code {
+  width: 100%;
+  min-height: 4rem;
+  padding: 0.5rem;
+  border: 2px solid var(--ink-faint);
+  border-radius: 0.5rem;
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--ink);
+  /* Digits are easier to check in a plain face than in capitals-only Cinzel. */
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 2rem; /* 16 pixels or more also stops iOS from zooming on focus */
+  letter-spacing: 0.35em;
+  text-align: center;
+}
+
+/* ---------- Around the vote ---------- */
+
+.problem {
+  position: fixed;
+  inset: 0 0 auto 0;
+  margin: 0;
+  padding: 0.7rem 1rem;
+  background: #5c1f17;
+  color: #fff;
+  font-family: system-ui, sans-serif;
+  font-size: 1rem;
+  text-align: center;
+}
+
+.foot {
+  padding: 0.75rem 1rem 1rem;
+  text-align: center;
+  font-family: system-ui, sans-serif;
+  font-size: 0.8rem;
+}
+
+.foot a {
+  /* Small and quiet, as asked, but still a target a thumb can hit. */
+  display: inline-block;
+  padding: 0.75rem 1rem;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* ---------- The privacy page: a text to read, in a plain face ---------- */
+
+.page {
+  flex: 1;
+  width: 100%;
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 1rem;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+.page__title {
+  margin: 0 0 1.5rem;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 1.8rem;
+  line-height: 1.2;
+}
+
+.page h2 {
+  margin: 2rem 0 0.5rem;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+}
+
+.page p {
+  margin: 0 0 0.9rem;
+}

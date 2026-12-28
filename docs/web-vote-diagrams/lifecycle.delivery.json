@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "55482476-d0f2-4987-b3c1-e8517e1aa9ee",
+  "status": "current",
+  "command": "deliver",
+  "type": "lifecycle",
+  "input": "/home/jmons/Documents/bbf-sound-lights/docs/web-vote-diagrams/lifecycle.candidate.json",
+  "output": "/home/jmons/Documents/bbf-sound-lights/docs/web-vote-diagrams/lifecycle.html",
+  "specification": {
+    "sha256": "ed8bcc42d4210dbe04dccf16e9a951d6ff91ec594f6ecf81132b750377f8398d",
+    "bytes": 2759
+  },
+  "artifact": {
+    "sha256": "a148696e90ffd0f6db6e166b4648b54c20d01a51395fbb3b6899c0ada46a0096",
+    "bytes": 1209710
+  }
+}

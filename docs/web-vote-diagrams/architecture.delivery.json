@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "9e5d6e44-16a3-4c6e-9f39-13dd96f3eb23",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/jmons/Documents/bbf-sound-lights/docs/web-vote-diagrams/architecture.candidate.json",
+  "output": "/home/jmons/Documents/bbf-sound-lights/docs/web-vote-diagrams/architecture.html",
+  "specification": {
+    "sha256": "46083cb32dfda97c42e76c161321c6e1fac38c7db984582dd77a94d9a2bc11ff",
+    "bytes": 5499
+  },
+  "artifact": {
+    "sha256": "ed9bc4610e271eccacbe5239f9620b209f6078adfa0c0f81956c62497540242b",
+    "bytes": 1234787
+  }
+}

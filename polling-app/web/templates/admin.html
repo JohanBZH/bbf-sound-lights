@@ -1,0 +1,149 @@
+{{/* The admin's page. A shell: every figure and every list is filled in by admin.js from the
+     JSON interface, the same one the desktop app will use. */ -}}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1a1b1e" />
+    <link rel="icon" href="data:," />
+    <title>Vote · Admin</title>
+    <link rel="stylesheet" href="{{.Assets}}/staff.css" />
+    <script type="module" src="{{.Assets}}/admin.js"></script>
+  </head>
+  <body class="staff">
+    <p id="problem" class="problem" role="status" hidden>Connection lost, trying again…</p>
+
+    <main id="sign-in" class="card card--narrow" hidden>
+      <h1>Vote · Admin</h1>
+      <form id="sign-in-form">
+        <label>Name <input name="name" autocomplete="username" required /></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+        <p class="error" role="alert" hidden></p>
+        <button class="primary">Sign in</button>
+      </form>
+    </main>
+
+    <div id="app" hidden>
+      <header class="top">
+        <strong>Vote · Admin</strong>
+        <nav id="tabs" class="tabs" aria-label="Sections">
+          <button data-tab="live" aria-pressed="true">Live</button>
+          <button data-tab="waiting">Waiting list <span id="count-waiting" class="badge"></span></button>
+          <button data-tab="proposals">Proposals <span id="count-proposals" class="badge"></span></button>
+          <button data-tab="history">History</button>
+          <button data-tab="settings">Settings</button>
+          <button data-tab="status">Status</button>
+          <a href="/api/docs" target="_blank" rel="noopener">API ↗</a>
+        </nav>
+        <span class="who"><span id="who"></span> <button id="sign-out">Sign out</button></span>
+      </header>
+      <p id="notice" class="notice" role="alert" hidden></p>
+
+      <section id="tab-live">
+        <div id="no-room" class="card" hidden>
+          <h2>No room is open</h2>
+          <form id="open-room-form" class="row">
+            <label>Name <input name="name" maxlength="80" placeholder="Spectacle" /></label>
+            <label>Audience limit <input name="limit" type="number" min="10" max="300" value="150" required /></label>
+            <button class="primary">Open a room</button>
+          </form>
+        </div>
+
+        <div id="room" class="columns" hidden>
+          <div class="card">
+            <h2 id="room-name"></h2>
+            <p class="code" id="room-code"></p>
+            <p><a id="room-link" target="_blank" rel="noopener"></a></p>
+            <img id="room-qr" class="qr" alt="QR code of the join link" width="240" height="240" />
+            <p><span id="room-joined" class="big"></span> phones joined</p>
+            <button id="close-room" class="danger">Close the room</button>
+          </div>
+
+          <div class="stack">
+            <div class="card">
+              <h2>On the phones</h2>
+              <div id="live-question"></div>
+            </div>
+            <div class="card">
+              <h2>Next</h2>
+              <div id="next-question"></div>
+            </div>
+            <div class="card">
+              <h2>Last result</h2>
+              <div id="last-result"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-waiting" hidden>
+        <div class="card">
+          <h2 id="question-form-title">New question</h2>
+          <form id="question-form">
+            <label>Question <input name="text" maxlength="200" required /></label>
+            <label>Options, one per line (2 to 6) <textarea name="options" rows="4" required></textarea></label>
+            <p class="error" role="alert" hidden></p>
+            <div class="row">
+              <button class="primary" id="question-save">Add to the waiting list</button>
+              <button type="button" id="question-cancel" hidden>Cancel</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Waiting list</h2>
+          <ol id="waiting" class="list"></ol>
+        </div>
+      </section>
+
+      <section id="tab-proposals" hidden>
+        <div class="card">
+          <h2>Proposals from the MC</h2>
+          <ul id="proposals" class="list"></ul>
+        </div>
+      </section>
+
+      <section id="tab-history" hidden>
+        <div id="history"></div>
+      </section>
+
+      <section id="tab-settings" hidden>
+        <div class="card">
+          <h2>Audience limit</h2>
+          <form id="limit-form" class="row">
+            <label>Phones allowed in the room <input name="limit" type="number" min="10" max="300" required /></label>
+            <button>Save</button>
+          </form>
+          <p class="hint">Changes the open room. Phones already in always get back in.</p>
+        </div>
+        <div class="card">
+          <h2>MC account</h2>
+          <p id="mc-current" class="hint"></p>
+          <form id="mc-form">
+            <label>Name <input name="name" maxlength="40" autocomplete="off" required /></label>
+            <label>New password (12 characters or more) <input name="password" type="password" minlength="12" autocomplete="new-password" required /></label>
+            <p class="error" role="alert" hidden></p>
+            <button>Save</button>
+          </form>
+          <p class="hint">Saving signs the MC out of every device.</p>
+        </div>
+        <div class="card">
+          <h2>Signed-in devices</h2>
+          <table class="table">
+            <thead><tr><th>Account</th><th>Device</th><th>Last used</th><th>Kept until</th><th></th></tr></thead>
+            <tbody id="devices"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-status" hidden>
+        <div class="card">
+          <h2>Status</h2>
+          <dl id="status" class="figures"></dl>
+          <p class="hint">Counted since the service started; redrawn every two seconds.</p>
+        </div>
+      </section>
+    </div>
+  </body>
+</html>

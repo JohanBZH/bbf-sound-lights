@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "64390862-8f0f-46d3-8cd7-7e5051b58cf1",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/home/jmons/Documents/bbf-sound-lights/docs/web-vote-diagrams/sequence.candidate.json",
+  "output": "/home/jmons/Documents/bbf-sound-lights/docs/web-vote-diagrams/sequence.html",
+  "specification": {
+    "sha256": "fa1d45b0d4b9db7ccb66cf4ed4263ad201b211b23bc216941e72699b48e63264",
+    "bytes": 4426
+  },
+  "artifact": {
+    "sha256": "5bb9d1ff62d008c2bd50c253ebdf70de99c4fff3e854ee710bb0b6df32b70e14",
+    "bytes": 1213902
+  }
+}

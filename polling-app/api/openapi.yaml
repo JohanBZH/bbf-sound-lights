@@ -1,0 +1,1833 @@
+openapi: 3.1.0
+
+info:
+  title: Secret vote
+  version: 0.2.0
+  summary: The interface between the vote service and its pages.
+  description: |
+    Written by hand, before the code that implements it. A test compares this document with
+    the routes the service really has, and fails when one has a route the other lacks.
+
+    Three rules hold for every route.
+
+    A client never depends on having seen every change. It fetches the state, draws it, and
+    fetches it again when the event stream says so, or on a timer when the stream is not
+    available.
+
+    A refusal is a JSON object with a stable `error` code. Pages choose their own sentence from
+    the code; the `message` is for the person reading a log.
+
+    A route answers `429` (`too_many`) with a `Retry-After` header when its caller asks too
+    often. Which routes count what is said on each of them.
+
+    ## Who may call what
+
+    | Routes | Who | How it is proved |
+    | --- | --- | --- |
+    | `/api/join`, `/api/state`, `/api/events`, `/api/vote` | a phone in the audience | the `voter` cookie |
+    | `/api/session`, `/healthz` | anyone | nothing |
+    | `/api/me`, `/api/mc/...` | the MC, and the admin | a session |
+    | `/api/admin/...`, `/api/openapi.yaml`, `/api/docs` | the admin | a session |
+
+    A session is obtained with `POST /api/session`. A browser page keeps it in a cookie that
+    scripts cannot read. A program that is not a browser page (the desktop app) asks for it in
+    the answer, with `"token": true`, and sends it back as `Authorization: Bearer <token>`.
+
+servers:
+  - url: /
+    description: The service that serves this document.
+
+tags:
+  - name: spectator
+    description: What a phone in the audience uses. No account, a random cookie.
+  - name: session
+    description: Signing in and out, for the admin and the MC.
+  - name: mc
+    description: What the MC's page uses. Reads the counts, proposes questions. The admin may call these too.
+  - name: admin
+    description: What runs the show. Admin only.
+  - name: operation
+    description: For the deployment script, the status page and this documentation.
+
+paths:
+  /api/join:
+    post:
+      tags: [spectator]
+      operationId: join
+      summary: Enter the open room with its code.
+      # An empty list, written out: this route is open to anyone on purpose.
+      security: []
+      description: |
+        Sets the `voter` cookie on first success. A browser that already joined gets back in
+        with the same cookie, even when the room is full.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  description: The six digits shown by the admin. Spaces are ignored.
+                  examples: ['482913']
+      responses:
+        '200':
+          description: The browser is in the room. The body is the state to draw.
+          headers:
+            Set-Cookie:
+              description: The `voter` cookie, unreadable by scripts.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '429':
+          $ref: '#/components/responses/TooMany'
+        '404':
+          description: |
+            No open room has this code (`wrong_code`). Wrong codes are counted per address;
+            right ones are not.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The room has reached its audience limit (`room_full`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/state:
+    get:
+      tags: [spectator]
+      operationId: getState
+      summary: What this browser must show now.
+      security:
+        - voter: []
+      responses:
+        '200':
+          description: The state of the room, as seen by this browser.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '401':
+          $ref: '#/components/responses/NotJoined'
+
+  /api/events:
+    get:
+      tags: [spectator]
+      operationId: listen
+      summary: Be told when the state changes.
+      description: |
+        A stream of server-sent events, read in a browser with `EventSource`. The response
+        stays open; the server writes to it when the room's public state changes.
+
+        One kind of event exists, `state`, whose data is `{"version": N}`. It carries no
+        content on purpose: on any event, the client calls `GET /api/state`. The first event
+        is sent at once with the present version, so a client that reconnects learns
+        immediately whether it missed something. Versions only go up on one stream.
+
+        A comment line (`: ping`) is written every 20 seconds to keep the connection alive
+        through networks that cut idle ones. The stream ends when the room closes.
+
+        The stream is an accelerator, not a dependency: a client must also ask for the state
+        on a timer, slowly while the stream works and faster while it does not.
+      parameters:
+        - $ref: '#/components/parameters/Again'
+      security:
+        - voter: []
+      responses:
+        '200':
+          description: The stream. It does not end until the client leaves or the room closes.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                retry: 2000
+
+                id: 4
+                event: state
+                data: {"version":4}
+
+                : ping
+
+                id: 5
+                event: state
+                data: {"version":5}
+        '401':
+          $ref: '#/components/responses/NotJoined'
+
+  /api/vote:
+    post:
+      tags: [spectator]
+      operationId: vote
+      summary: Record or change this browser's choice on the open question.
+      description: |
+        Safe to send again: the same vote twice counts once, and another choice replaces the
+        first while the question is open.
+      security:
+        - voter: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Ballot'
+      responses:
+        '200':
+          description: The vote is on disk. The body repeats what was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ballot'
+        '400':
+          description: |
+            The request is not valid JSON (`bad_request`), or the question has no option at
+            this index (`no_option`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotJoined'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          description: No question has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The question is not open, typically a vote that arrives late (`not_open`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooMany'
+
+  /api/session:
+    post:
+      tags: [session]
+      operationId: signIn
+      summary: Sign in.
+      security: []
+      description: |
+        Checks the name and the password, and opens a session: 12 hours, or 90 days after the last
+        use when `remember` is true.
+
+        Attempts are counted per address and per account, right or wrong. The answer to a wrong
+        password and to an unknown name is the same, and takes the same time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignIn'
+      responses:
+        '200':
+          description: Signed in. A browser also receives the session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: |
+            Wrong name or password (`bad_credentials`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '429':
+          $ref: '#/components/responses/TooMany'
+    delete:
+      tags: [session]
+      operationId: signOut
+      summary: Sign out.
+      security: []
+      description: |
+        Ends the session this request carries. Not an error when there is none.
+      responses:
+        '204':
+          description: Signed out.
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+
+  /api/me:
+    get:
+      tags: [session]
+      operationId: me
+      summary: Who is signed in.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The account of this session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+
+  /api/mc/state:
+    get:
+      tags: [mc]
+      operationId: mcState
+      summary: 'What the MC reads: the live counts and the last outcome.'
+      description: |
+        `version` goes up at every change the staff pages show, votes included.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The state to draw.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MCState'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+
+  /api/mc/events:
+    get:
+      tags: [mc]
+      operationId: mcEvents
+      summary: Be told when the MC state changes.
+      description: |
+        A stream of server-sent events, like `GET /api/events`, but following the staff version:
+        it also fires at each vote, each phone joining and each proposal. The stream ends when its
+        session does.
+      parameters:
+        - $ref: '#/components/parameters/Again'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The stream (`text/event-stream`).
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+
+  /api/mc/proposals:
+    get:
+      tags: [mc]
+      operationId: myProposals
+      summary: The questions this account proposed, newest first.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: Up to 50 proposals.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProposalList'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+    post:
+      tags: [mc]
+      operationId: propose
+      summary: Propose a question to the admin.
+      description: |
+        Counted per account. A proposal that breaks a rule of content does not count.
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionInput'
+      responses:
+        '201':
+          description: Proposed; the admin is told at once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '400':
+          description: |
+            Not JSON (`bad_request`), or the content breaks a rule (`bad_question`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '429':
+          $ref: '#/components/responses/TooMany'
+
+  /api/admin/state:
+    get:
+      tags: [admin]
+      operationId: adminState
+      summary: Everything the admin screen shows.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The state to draw.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminState'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/admin/events:
+    get:
+      tags: [admin]
+      operationId: adminEvents
+      summary: Be told when the admin state changes.
+      description: |
+        The same stream as `GET /api/mc/events`, reserved to the admin.
+      parameters:
+        - $ref: '#/components/parameters/Again'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The stream (`text/event-stream`).
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/admin/room:
+    post:
+      tags: [admin]
+      operationId: openRoom
+      summary: Open a room.
+      description: |
+        One room at a time. The room gets a new six-digit code.
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoomInput'
+      responses:
+        '201':
+          description: The room is open.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminRoom'
+        '400':
+          description: |
+            Not JSON (`bad_request`), or a limit outside 10 to 300 (`bad_limit`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            A room is already open (`room_open`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      tags: [admin]
+      operationId: setLimit
+      summary: Change the audience limit of the open room.
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LimitInput'
+      responses:
+        '204':
+          description: Changed.
+        '400':
+          description: |
+            Not JSON (`bad_request`), or a limit outside 10 to 300 (`bad_limit`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            No room is open (`no_room`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [admin]
+      operationId: closeRoom
+      summary: Close the room.
+      description: |
+        Closes the open question if there is one, sends every phone back to the code screen and
+        deletes who voted what. Questions, counts and outcomes are kept.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '204':
+          description: Closed.
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            No room is open (`no_room`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/room/qr.png:
+    get:
+      tags: [admin]
+      operationId: roomQR
+      summary: The join link of the open room as a QR code.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: A PNG picture.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            No room is open (`no_room`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/questions:
+    post:
+      tags: [admin]
+      operationId: addQuestion
+      summary: Add a question at the end of the waiting list.
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionInput'
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitingQuestion'
+        '400':
+          description: |
+            Not JSON (`bad_request`), or the content breaks a rule (`bad_question`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/questions/{id}:
+    put:
+      tags: [admin]
+      operationId: editQuestion
+      summary: Replace the text and options of a waiting question.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionInput'
+      responses:
+        '200':
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitingQuestion'
+        '400':
+          description: |
+            Not JSON (`bad_request`), or the content breaks a rule (`bad_question`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The question is no longer waiting (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [admin]
+      operationId: deleteQuestion
+      summary: Delete a waiting question.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The question is no longer waiting (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/waiting:
+    put:
+      tags: [admin]
+      operationId: reorder
+      summary: Put the waiting list in a new order.
+      description: |
+        The body names every waiting question once, in the wanted order. An order made from a list
+        that has changed since is refused, so two screens cannot silently undo each other.
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Order'
+      responses:
+        '204':
+          description: Reordered.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The list changed; reload it (`stale_order`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/questions/{id}/push:
+    post:
+      tags: [admin]
+      operationId: pushQuestion
+      summary: Send a waiting question to the phones.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: On the phones.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveQuestion'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            No room is open (`room_closed`), another question is open (`another_open`), or this one is not waiting (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/questions/{id}/close:
+    post:
+      tags: [admin]
+      operationId: closeQuestion
+      summary: End the vote and freeze the result.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: Closed; the body holds the counts and the outcome.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Result'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The question is not open (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/questions/{id}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelQuestion
+      summary: Withdraw the open question; no outcome is announced.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Result'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The question is not open (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/questions/{id}/again:
+    post:
+      tags: [admin]
+      operationId: againQuestion
+      summary: Copy a closed or cancelled question to the end of the waiting list.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '201':
+          description: Copied; the first result is untouched.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitingQuestion'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The question is neither closed nor cancelled (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/proposals/{id}/accept:
+    post:
+      tags: [admin]
+      operationId: acceptProposal
+      summary: Accept a proposal into the waiting list.
+      description: |
+        Without a body the proposal is accepted as it is. With one, the edited content is what is kept.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionInput'
+      responses:
+        '200':
+          description: Accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitingQuestion'
+        '400':
+          description: |
+            Not JSON (`bad_request`), or the content breaks a rule (`bad_question`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            Already decided (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/proposals/{id}/reject:
+    post:
+      tags: [admin]
+      operationId: rejectProposal
+      summary: Reject a proposal.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '204':
+          description: Rejected.
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            Already decided (`not_allowed`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/history:
+    get:
+      tags: [admin]
+      operationId: history
+      summary: Past rooms and what was asked in them.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The last 50 rooms, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/History'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/admin/devices:
+    get:
+      tags: [admin]
+      operationId: devices
+      summary: The devices that are signed in.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: Sessions still valid, most recently used first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/admin/devices/{id}:
+    delete:
+      tags: [admin]
+      operationId: forgetDevice
+      summary: Sign a device out.
+      description: |
+        This is how a lost tablet is handled. Its open streams end at once.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '204':
+          description: Signed out.
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/mc:
+    put:
+      tags: [admin]
+      operationId: putMC
+      summary: Create the MC account, or give it a new name and password.
+      description: |
+        There is one MC account. Setting it again signs the MC out of every device.
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountInput'
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          description: |
+            Not JSON or a bad name (`bad_request`), or a password under 12 characters (`bad_password`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            Another account has this name (`name_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/metrics:
+    get:
+      tags: [operation]
+      operationId: metrics
+      summary: The figures of the status page.
+      description: |
+        Counted in memory since the service started.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The figures at this moment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Metrics'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/openapi.yaml:
+    get:
+      tags: [operation]
+      operationId: contract
+      summary: This document.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The OpenAPI document, as YAML.
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/docs:
+    get:
+      tags: [operation]
+      operationId: docs
+      summary: This document as a page, with a panel to try requests.
+      description: |
+        Requests sent from that panel are real: a push is a push. Try things on a copy of the service.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: An HTML page.
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /healthz:
+    get:
+      tags: [operation]
+      operationId: health
+      summary: Whether the service can read its database.
+      security: []
+      responses:
+        '200':
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: The service runs but cannot read its database.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    Again:
+      name: again
+      in: query
+      required: false
+      allowEmptyValue: true
+      schema:
+        type: string
+      description: |
+        Present, with any value, when the client opens the stream again after losing it. The
+        service only counts it.
+
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+      description: |
+        The session of a browser page, given by `POST /api/session`. Over HTTPS the cookie is
+        named `__Host-session`. Only its SHA-256 is stored.
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        The same session, for a program that is not a browser page: obtained with
+        `"token": true` at sign-in and sent in the `Authorization` header. When this header is
+        present the cookie is ignored.
+    voter:
+      type: apiKey
+      in: cookie
+      name: voter
+      description: |
+        A random value given by `POST /api/join`. It identifies a browser, not a person, and
+        only its SHA-256 is stored.
+
+  responses:
+    BadRequest:
+      description: The body is not the JSON object this route expects (`bad_request`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    CrossOrigin:
+      description: |
+        The request was sent by a page of another site (`cross_origin`). Browsers say where a
+        request comes from; a request that changes something is only accepted from the
+        service's own pages, or from a program that is not a browser page.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotSignedIn:
+      description: No valid session comes with the request (`not_signed_in`). The page shows its sign-in form.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The session is valid and its account may not do this (`forbidden`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooMany:
+      description: The caller asks too often (`too_many`).
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotJoined:
+      description: |
+        This browser is not in the open room (`not_joined`): it never joined, or the room was
+        closed since. The page goes back to the join screen.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    State:
+      type: object
+      description: Everything a spectator page needs to draw itself.
+      required: [version, phase, question, choice]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          description: Goes up each time the room's public state changes. A vote does not change it.
+        phase:
+          type: string
+          enum: [waiting, question]
+          description: '`waiting` while no question is open, `question` while one is.'
+        question:
+          description: The open question, or null while waiting.
+          oneOf:
+            - $ref: '#/components/schemas/Question'
+            - type: 'null'
+        choice:
+          type: [integer, 'null']
+          minimum: 0
+          description: The index of the option this browser chose on the open question, or null.
+
+    Question:
+      type: object
+      description: |
+        A question as the public sees it. Counts and outcome are deliberately absent:
+        spectators never see them.
+      required: [id, text, options]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        text:
+          type: string
+          maxLength: 200
+        options:
+          type: array
+          minItems: 2
+          maxItems: 6
+          items:
+            type: string
+            maxLength: 60
+
+    Ballot:
+      type: object
+      required: [questionId, choice]
+      additionalProperties: false
+      properties:
+        questionId:
+          type: integer
+          description: The id of the question the page is showing.
+        choice:
+          type: integer
+          minimum: 0
+          description: The index of the chosen option, starting at 0.
+
+    Error:
+      type: object
+      required: [error, message]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          enum:
+            - bad_request
+            - wrong_code
+            - room_full
+            - not_joined
+            - not_open
+            - no_option
+            - not_found
+            - cross_origin
+            - too_many
+            - not_signed_in
+            - bad_credentials
+            - forbidden
+            - bad_question
+            - bad_limit
+            - bad_password
+            - no_room
+            - room_open
+            - room_closed
+            - another_open
+            - not_allowed
+            - stale_order
+            - name_taken
+            - internal
+          description: Stable code, safe to switch on.
+        message:
+          type: string
+          description: English, for logs and developers. Not shown to spectators.
+
+    SignIn:
+      type: object
+      required: [name, password]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Capitals do not matter.
+        password:
+          type: string
+        remember:
+          type: boolean
+          default: false
+          description: Keep this device signed in for 90 days after its last use.
+        token:
+          type: boolean
+          default: false
+          description: |
+            Answer with the session in the body instead of a cookie. For programs that are
+            not browser pages.
+
+    Me:
+      type: object
+      required: [name, role]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        role:
+          type: string
+          enum: [admin, mc]
+        token:
+          type: string
+          description: Only in the answer to a sign-in that asked for it.
+
+    QuestionInput:
+      type: object
+      required: [text, options]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          description: 1 to 200 characters once spaces are tidied.
+        options:
+          type: array
+          description: 2 to 6 options of 1 to 60 characters, all different whatever the capitals.
+          items:
+            type: string
+
+    RoomInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 80
+          description: Shown to the staff only. « Spectacle » when left out.
+        limit:
+          type: integer
+          minimum: 10
+          maximum: 300
+          default: 150
+
+    LimitInput:
+      type: object
+      required: [limit]
+      additionalProperties: false
+      properties:
+        limit:
+          type: integer
+          minimum: 10
+          maximum: 300
+
+    Order:
+      type: object
+      required: [ids]
+      additionalProperties: false
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+
+    AccountInput:
+      type: object
+      required: [name, password]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 40
+        password:
+          type: string
+          minLength: 12
+
+    Account:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+
+    AdminRoom:
+      type: object
+      required: [id, name, code, link, limit, participants]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        code:
+          type: string
+          description: Six digits.
+        link:
+          type: string
+          description: The address that joins without typing the code; what the QR code holds.
+        limit:
+          type: integer
+        participants:
+          type: integer
+          description: Phones that joined.
+
+    MCRoom:
+      type: object
+      required: [name, limit, participants]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        limit:
+          type: integer
+        participants:
+          type: integer
+
+    LiveQuestion:
+      type: object
+      description: The open question, with its counts as they stand.
+      required: [id, text, options, counts, votes]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        text:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        counts:
+          type: array
+          description: One count per option, in the same order.
+          items:
+            type: integer
+        votes:
+          type: integer
+          description: The sum of the counts.
+
+    Outcome:
+      type: object
+      required: [kind, leaders]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [winner, tie, none]
+          description: '`tie` only when the leading options have exactly the same count; `none` when nobody voted.'
+        leaders:
+          type: array
+          description: Indexes of the leading options. One for a winner, several for a tie, none otherwise.
+          items:
+            type: integer
+
+    Result:
+      type: object
+      description: A question that was closed or cancelled, with its frozen counts.
+      required: [id, text, options, status, counts, votes, outcome, closedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        text:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [closed, cancelled]
+        counts:
+          type: array
+          items:
+            type: integer
+        votes:
+          type: integer
+        outcome:
+          description: Null for a cancelled question.
+          oneOf:
+            - $ref: '#/components/schemas/Outcome'
+            - type: 'null'
+        closedAt:
+          type: [string, 'null']
+          format: date-time
+
+    WaitingQuestion:
+      type: object
+      required: [id, text, options, fromMc]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        text:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        fromMc:
+          type: boolean
+          description: True when the question started as a proposal of the MC.
+
+    AdminState:
+      type: object
+      required: [version, room, question, lastResult, waiting, proposals, mc]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          description: The staff version. It never goes down; an event carries the same number.
+        room:
+          description: Null when no room is open.
+          oneOf:
+            - $ref: '#/components/schemas/AdminRoom'
+            - type: 'null'
+        question:
+          description: The question on the phones, or null.
+          oneOf:
+            - $ref: '#/components/schemas/LiveQuestion'
+            - type: 'null'
+        lastResult:
+          description: The question most recently closed in the open room, or null.
+          oneOf:
+            - $ref: '#/components/schemas/Result'
+            - type: 'null'
+        waiting:
+          type: array
+          description: The waiting list, in order.
+          items:
+            $ref: '#/components/schemas/WaitingQuestion'
+        proposals:
+          type: array
+          description: Proposals of the MC that wait for a decision, oldest first.
+          items:
+            $ref: '#/components/schemas/Question'
+        mc:
+          description: The MC account, or null until it is created.
+          oneOf:
+            - $ref: '#/components/schemas/Account'
+            - type: 'null'
+
+    MCState:
+      type: object
+      required: [version, room, question, lastResult]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+        room:
+          oneOf:
+            - $ref: '#/components/schemas/MCRoom'
+            - type: 'null'
+        question:
+          oneOf:
+            - $ref: '#/components/schemas/LiveQuestion'
+            - type: 'null'
+        lastResult:
+          oneOf:
+            - $ref: '#/components/schemas/Result'
+            - type: 'null'
+
+    Proposal:
+      type: object
+      required: [id, text, options, status]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        text:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [pending, accepted, rejected]
+
+    ProposalList:
+      type: object
+      required: [proposals]
+      additionalProperties: false
+      properties:
+        proposals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Proposal'
+
+    History:
+      type: object
+      required: [shows]
+      additionalProperties: false
+      properties:
+        shows:
+          type: array
+          items:
+            type: object
+            required: [id, name, openedAt, closedAt, questions]
+            additionalProperties: false
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              openedAt:
+                type: string
+                format: date-time
+              closedAt:
+                type: [string, 'null']
+                format: date-time
+              questions:
+                type: array
+                description: Closed and cancelled questions, in the order they were asked.
+                items:
+                  $ref: '#/components/schemas/Result'
+
+    DeviceList:
+      type: object
+      required: [devices]
+      additionalProperties: false
+      properties:
+        devices:
+          type: array
+          items:
+            type: object
+            required: [id, account, role, label, remembered, lastSeenAt, expiresAt, current]
+            additionalProperties: false
+            properties:
+              id:
+                type: integer
+              account:
+                type: string
+              role:
+                type: string
+                enum: [admin, mc]
+              label:
+                type: string
+                description: A hint read from the browser, such as "Android, Chrome".
+              remembered:
+                type: boolean
+              lastSeenAt:
+                type: string
+                format: date-time
+                description: Exact to the hour.
+              expiresAt:
+                type: string
+                format: date-time
+              current:
+                type: boolean
+                description: True for the device that sent this request.
+
+    Metrics:
+      type: object
+      required:
+        - uptimeSeconds
+        - streams
+        - streamReconnections
+        - requests5m
+        - errors5m
+        - votes1m
+        - voteMs
+        - version
+        - goVersion
+        - goroutines
+        - memoryBytes
+        - databaseBytes
+        - room
+      additionalProperties: false
+      properties:
+        uptimeSeconds:
+          type: integer
+        streams:
+          type: object
+          description: Event streams open right now.
+          required: [spectators, mc, admin]
+          additionalProperties: false
+          properties:
+            spectators:
+              type: integer
+            mc:
+              type: integer
+            admin:
+              type: integer
+        streamReconnections:
+          type: integer
+          description: Streams reopened after a cut, since the start.
+        requests5m:
+          type: integer
+        errors5m:
+          type: integer
+          description: Answers with a status of 500 or more. A refusal is not an error.
+        votes1m:
+          type: integer
+        voteMs:
+          type: object
+          description: Time to record a vote, over the last 256 votes, in milliseconds.
+          required: [samples, median, p95]
+          additionalProperties: false
+          properties:
+            samples:
+              type: integer
+            median:
+              type: number
+            p95:
+              type: number
+        version:
+          type: string
+        goVersion:
+          type: string
+        goroutines:
+          type: integer
+        memoryBytes:
+          type: integer
+        databaseBytes:
+          type: integer
+          description: The database file and its journal.
+        room:
+          oneOf:
+            - $ref: '#/components/schemas/MCRoom'
+            - type: 'null'
+
+    Health:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]

@@ -1,0 +1,33 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Life of a question",
+    "locale": "en",
+    "output": "docs/web-vote-diagrams/lifecycle.html",
+    "quality_profile": "showcase"
+  },
+  "mainPath": ["proposed", "waiting", "open", "closed"],
+  "states": [
+    { "id": "proposed", "type": "start", "label": "Proposed", "sublabel": "written by the MC", "step": "01", "detail": "Text and 2 to 6 options, sent from the MC page. Only the admin can move it on." },
+    { "id": "waiting", "type": "waiting", "label": "Waiting list", "sublabel": "ordered, still editable", "step": "02", "detail": "Questions the admin writes start here directly. Can be edited, reordered or deleted until pushed." },
+    { "id": "open", "type": "active", "label": "Open", "sublabel": "phones can vote", "step": "03", "detail": "Shown on every phone. A vote can be changed; the last one counts." },
+    { "id": "closed", "type": "success", "label": "Closed", "sublabel": "counts frozen, kept", "step": "04", "detail": "Counts and outcome are copied into the result at closing and stay in the database." },
+    { "id": "written", "type": "start", "label": "Written by admin", "sublabel": "before or during the show" },
+    { "id": "rejected", "type": "failure", "label": "Rejected", "sublabel": "the MC sees the refusal" },
+    { "id": "cancelled", "type": "neutral", "label": "Cancelled", "sublabel": "no outcome announced", "detail": "Votes received are discarded; the question stays in the history as cancelled." }
+  ],
+  "transitions": [
+    { "id": "accept", "from": "proposed", "to": "waiting", "label": "admin accepts", "note": "The admin may edit the text and the options first." },
+    { "id": "push", "from": "waiting", "to": "open", "label": "push, if none is open", "variant": "emphasis", "note": "One question open at a time; a second push is refused." },
+    { "id": "close", "from": "open", "to": "closed", "label": "admin closes", "variant": "emphasis" },
+    { "id": "save", "from": "written", "to": "waiting", "label": "saved" },
+    { "id": "reject", "from": "proposed", "to": "rejected", "label": "admin rejects", "variant": "security" },
+    { "id": "cancel", "from": "open", "to": "cancelled", "label": "admin cancels" },
+    { "id": "room-closes", "from": "open", "to": "closed", "label": "room closes", "variant": "dashed", "note": "Closing the room closes the open question with the votes received so far." }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Who moves it", "items": ["The MC only proposes.", "Every other transition is the admin's."] },
+    { "dot": "emerald", "title": "Asking again", "items": ["A closed question keeps its result.", "Asking it again copies it into the waiting list as a new question."] }
+  ]
+}
