@@ -9,7 +9,7 @@ const refresh = oneAtATime(async () => {
   const answer = await call('GET', '/api/mc/state')
   show($('problem'), answer === null)
   if (answer === null) return
-  if (answer.status === 401) return signedOut()
+  if (answer.status === 401 || answer.status === 403) return signedOut()
   if (answer.ok) draw(answer.data)
 })
 
@@ -22,7 +22,15 @@ function signedOut() {
   show($('sign-in'), true)
 }
 
-function signedIn() {
+// This page is the MC's only. The service refuses an admin on every route it calls; saying
+// so here spares the admin a page that stays empty, and gives the session back at once.
+async function signedIn(me) {
+  if (me.role !== 'mc') {
+    await call('DELETE', '/api/session')
+    formError($('sign-in-form'), 'Ce compte est celui de l’admin. Sa page est à l’adresse /admin.')
+    show($('sign-in'), true)
+    return
+  }
   show($('sign-in'), false)
   show($('app'), true)
   if (!stop) stop = follow('/api/mc/events', refresh)
@@ -42,7 +50,7 @@ $('sign-in-form').addEventListener('submit', async (event) => {
   if (answer.status === 429) return formError(form, 'Trop de tentatives. Patientez un instant.')
   if (!answer.ok) return formError(form, 'Nom ou mot de passe incorrect.')
   formError(form, '')
-  signedIn()
+  signedIn(answer.data)
 })
 
 $('sign-out').addEventListener('click', async () => {
@@ -152,5 +160,7 @@ tabs($('tabs'), (name) => {
 })
 
 const me = await call('GET', '/api/me')
-if (me && me.ok) signedIn()
+// An admin session found here was opened on the admin's page, in this browser: it is left
+// alone, and this page asks for the MC's.
+if (me && me.ok && me.data.role === 'mc') signedIn(me.data)
 else show($('sign-in'), true)

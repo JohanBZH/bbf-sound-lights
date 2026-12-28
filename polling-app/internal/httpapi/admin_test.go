@@ -272,9 +272,7 @@ func TestProposalsFromTheMC(t *testing.T) {
 	if strings.Join(got, " ") != "rejected accepted accepted" {
 		t.Errorf("my proposals: %s", mine.body)
 	}
-	if theirs := admin.get("/api/mc/proposals"); len(list(theirs, "proposals")) != 0 {
-		t.Errorf("the admin is shown the MC's proposals as its own: %s", theirs.body)
-	}
+	want(t, "the MC's own list, asked by the admin", admin.get("/api/mc/proposals"), 403, "forbidden")
 }
 
 func TestTheMCReadsTheVote(t *testing.T) {

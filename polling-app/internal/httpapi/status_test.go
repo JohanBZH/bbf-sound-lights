@@ -14,8 +14,6 @@ func TestStaffStreams(t *testing.T) {
 
 	adminStream := admin.listenTo("/api/admin/events")
 	mcStream := mc.listenTo("/api/mc/events")
-	// The admin may also listen where the MC does, as for every MC route.
-	admin.listenTo("/api/mc/events").state()
 	if ct := adminStream.header.Get("Content-Type"); ct != "text/event-stream" {
 		t.Errorf("Content-Type = %q", ct)
 	}
@@ -59,6 +57,7 @@ func TestStaffStreams(t *testing.T) {
 
 	// A stream cannot be opened with the wrong role, or with none.
 	want(t, "admin stream as MC", mc.get("/api/admin/events"), 403, "forbidden")
+	want(t, "MC stream as admin", admin.get("/api/mc/events"), 403, "forbidden")
 	want(t, "admin stream as nobody", s.phone().get("/api/admin/events"), 401, "not_signed_in")
 
 	// Signing out ends the stream of that session, and only that one.

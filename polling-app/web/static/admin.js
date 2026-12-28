@@ -121,6 +121,9 @@ function draw() {
 
   $('count-waiting').textContent = waiting.length || ''
   $('count-proposals').textContent = proposals.length || ''
+  // The list of programmes says whether a room can be opened, and another screen may have
+  // changed it: while it is the tab shown, it follows.
+  if (!$('tab-programmes').hidden) drawProgrammes()
 
   // Live
   show($('no-room'), !room)
@@ -504,11 +507,133 @@ async function drawStatus() {
   )
 }
 
+// ---------- Programmes ----------
+
+// A programme is written as text: one block per question, the question on its first line and
+// one option per following line, blocks separated by an empty line. A whole evening fits one
+// field, and can be pasted from anywhere.
+function questionsToText(questions) {
+  return questions.map((q) => [q.text, ...q.options].join('\n')).join('\n\n')
+}
+
+function textToQuestions(text) {
+  return text
+    .split(/\n[ \t]*\n/)
+    .map((block) =>
+      block
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+    )
+    .filter((lines) => lines.length > 0)
+    .map(([first, ...options]) => ({ text: first, options }))
+}
+
+let programmeEdited = null // the id of the programme in the form, null for a new one
+
+function stopEditingProgramme() {
+  programmeEdited = null
+  const form = $('programme-form')
+  form.reset()
+  $('programme-form-title').textContent = 'New programme'
+  show($('programme-cancel'), false)
+  formError(form, '')
+}
+
+async function editProgramme(id) {
+  const answer = await call('GET', `/api/admin/programmes/${id}`)
+  if (!answer || !answer.ok) return drawProgrammes()
+  const form = $('programme-form')
+  programmeEdited = id
+  form.name.value = answer.data.name
+  form.limit.value = answer.data.limit
+  form.questions.value = questionsToText(answer.data.questions)
+  $('programme-form-title').textContent = 'Edit the programme'
+  show($('programme-cancel'), true)
+  formError(form, '')
+  form.name.focus()
+}
+
+async function drawProgrammes() {
+  const answer = await call('GET', '/api/admin/programmes')
+  if (!answer) return
+  if (answer.status === 401) return signedOut()
+  if (!answer.ok) return
+  const list = answer.data.programmes
+  const roomOpen = Boolean(state && state.room)
+  $('programmes').replaceChildren(
+    ...(list.length
+      ? list.map((p) =>
+          el(
+            'li',
+            {},
+            el(
+              'div',
+              { class: 'list__body' },
+              el('p', { class: 'question' }, p.name),
+              el(
+                'p',
+                { class: 'hint' },
+                `${p.questions} ${p.questions === 1 ? 'question' : 'questions'} · limit ${p.limit}`
+              )
+            ),
+            el(
+              'div',
+              { class: 'row' },
+              button('Edit', () => editProgramme(p.id)),
+              button('Delete', async () => {
+                if (!confirm(`Delete the programme « ${p.name} »?`)) return
+                await send('DELETE', `/api/admin/programmes/${p.id}`)
+                if (programmeEdited === p.id) stopEditingProgramme()
+                drawProgrammes()
+              }),
+              el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'primary',
+                  disabled: roomOpen,
+                  title: roomOpen ? 'A room is already open' : '',
+                  onclick: async () => {
+                    if (await send('POST', '/api/admin/room', { programme: p.id })) select('live')
+                  }
+                },
+                'Open the room with it'
+              )
+            )
+          )
+        )
+      : [el('li', { class: 'hint' }, 'No programme yet.')])
+  )
+}
+
+$('programme-cancel').addEventListener('click', stopEditingProgramme)
+
+$('programme-form').addEventListener('submit', async (event) => {
+  event.preventDefault()
+  const form = event.target
+  const body = {
+    name: form.name.value,
+    limit: Number(form.limit.value),
+    questions: textToQuestions(form.questions.value)
+  }
+  const answer =
+    programmeEdited === null
+      ? await call('POST', '/api/admin/programmes', body)
+      : await call('PUT', `/api/admin/programmes/${programmeEdited}`, body)
+  if (answer === null) return formError(form, 'The service cannot be reached.')
+  if (answer.status === 401) return signedOut()
+  if (!answer.ok) return formError(form, (answer.data && answer.data.message) || 'Refused.')
+  stopEditingProgramme()
+  drawProgrammes()
+})
+
 // ---------- Tabs and start ----------
 
 const select = tabs($('tabs'), (name) => {
   clearInterval(statusTimer)
   if (name === 'history') drawHistory()
+  if (name === 'programmes') drawProgrammes()
   if (name === 'settings') drawDevices()
   if (name === 'status') {
     drawStatus()
