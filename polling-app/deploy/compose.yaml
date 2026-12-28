@@ -17,7 +17,7 @@ services:
       # Cloudflare writes the visitor's address in this header. Believing it is safe here and
       # only here: the network below lets nothing but cloudflared reach the service.
       POLLING_CLIENT_ADDRESS: CF-Connecting-IP
-      POLLING_CONTACT: ${POLLING_CONTACT:-Adressez-vous au maître de cérémonie après le spectacle.}
+      POLLING_CONTACT: ${POLLING_CONTACT:-Adressez-vous à la maîtresse de cérémonie après le spectacle.}
       POLLING_ARGON2: ${POLLING_ARGON2:-m=65536,t=3,p=2}
       POLLING_ROOM_IDLE: ${POLLING_ROOM_IDLE:-6h}
     volumes:

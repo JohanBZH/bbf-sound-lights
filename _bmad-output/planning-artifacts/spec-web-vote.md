@@ -388,7 +388,7 @@ Privacy
   closes.
 - The privacy page says this in a few lines, and names Cloudflare, the intermediary that
   carries the traffic and does see addresses, as any host would. Its contact line is
-  configuration (`POLLING_CONTACT`); for this show: « Adressez-vous au maître de cérémonie
+  configuration (`POLLING_CONTACT`); for this show: « Adressez-vous à la maîtresse de cérémonie
   après le spectacle ». Opinion: this keeps the service on
   the light side of data-protection rules; I am not giving legal advice.
 - The admin and MC pages show counts, never tokens.
