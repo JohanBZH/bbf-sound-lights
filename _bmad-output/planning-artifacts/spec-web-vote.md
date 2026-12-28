@@ -388,7 +388,7 @@ Privacy
   closes.
 - The privacy page says this in a few lines, and names Cloudflare, the intermediary that
   carries the traffic and does see addresses, as any host would. Its contact line is
-  configuration (`POLLING_CONTACT`); for this show: « Adressez-vous au maître de cérémonie
+  configuration (`POLLING_CONTACT`); for this show: « Adressez-vous à la maîtresse de cérémonie
   après le spectacle ». Opinion: this keeps the service on
   the light side of data-protection rules; I am not giving legal advice.
 - The admin and MC pages show counts, never tokens.
@@ -930,8 +930,10 @@ Each step ends with something that runs and is tested.
 10. The load test through the real path, then a rehearsal with ten real phones on mobile data.
 11. The admin panel in the desktop app.
 
-State on 2026-12-28: steps 1 to 8 are done. Step 9 is prepared and rehearsed on the laptop,
-rollback included; the deployment itself needs the Cloudflare account and the server.
+State on 2026-12-28: steps 1 to 9 are done. The service answers at `https://missgameever.fun`
+from the home server, behind the tunnel, with the firewall rules and the nightly copy in place.
+Checked from one phone on mobile data: the event stream passes through Cloudflare. Not yet
+tried on the server: a restart of the machine, a restore from a copy, a second deployment.
 
 ## 16. Sources and what is not verified
 
