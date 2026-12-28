@@ -25,7 +25,7 @@ afterEach(async () => {
 })
 
 describe('show', () => {
-  it('sends one DRGB datagram with a colour per fixture', async () => {
+  it('sends one DRGB datagram with a colour per LED', async () => {
     driver.show([
       [255, 0, 0],
       [0, 255, 0],

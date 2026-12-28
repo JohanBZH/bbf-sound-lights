@@ -205,7 +205,7 @@ describe('NotesVotePanel', () => {
     const user = userEvent.setup()
     render(<NotesVotePanel />)
     expect(screen.getByTestId('notes-panel')).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: 'Vote' }))
+    await user.click(screen.getByRole('tab', { name: 'Applaudimètre' }))
     expect(screen.getByTestId('vote-panel')).toBeInTheDocument()
     expect(screen.queryByTestId('notes-panel')).not.toBeInTheDocument()
   })

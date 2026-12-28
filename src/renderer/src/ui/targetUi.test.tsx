@@ -259,7 +259,7 @@ describe('NotesVotePanel', () => {
     await user.click(screen.getByRole('tab', { name: 'Cible' }))
     expect(screen.getByTestId('target-panel')).toBeInTheDocument()
     expect(screen.queryByTestId('notes-panel')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: 'Vote' }))
+    await user.click(screen.getByRole('tab', { name: 'Applaudimètre' }))
     expect(screen.getByTestId('vote-panel')).toBeInTheDocument()
     expect(screen.queryByTestId('target-panel')).not.toBeInTheDocument()
   })

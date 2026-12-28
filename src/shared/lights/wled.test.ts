@@ -14,7 +14,7 @@ describe('encodeDrgb', () => {
     expect([...packet]).toEqual([2, 2, 255, 80, 0, 0, 0, 255])
   })
 
-  it('is four spots in fourteen bytes', () => {
+  it('is fourteen bytes for four LEDs', () => {
     expect(encodeDrgb(new Array<Rgb>(4).fill([1, 2, 3]), 2)).toHaveLength(14)
   })
 

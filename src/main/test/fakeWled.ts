@@ -92,6 +92,13 @@ export async function startFakeWled(): Promise<FakeWled> {
           response.writeHead(500).end()
           return
         }
+        if (request.method === 'GET' && request.url === '/' && fake.behaviour === 'wled') {
+          // The interface itself, reduced to a title. Like WLED, it is served without any
+          // header that would forbid showing it inside another page.
+          response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+          response.end(`<!doctype html><title>WLED</title><h1>${String(fake.info.name)}</h1>`)
+          return
+        }
         response.writeHead(200, { 'Content-Type': 'application/json' })
         if (fake.behaviour === 'stranger') {
           response.end(JSON.stringify({ router: 'TL-WR841N' }))

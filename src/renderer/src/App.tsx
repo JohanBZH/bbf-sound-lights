@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { initMidiConnection } from './midi/connection'
 import { initAudioEngine } from './audio/audioEngine'
 import { initTrackPlayer } from './audio/trackPlayer'
@@ -26,6 +26,24 @@ import SavePresetButton from './ui/SavePresetButton'
 import ChannelControl from './ui/ChannelControl'
 import Crossfader from './ui/Crossfader'
 import { Switch } from './components/ui/switch'
+import LightsScreen from './ui/LightsScreen'
+import ResizablePane from './ui/ResizablePane'
+import { cn } from './lib/utils'
+import { DEFAULT_LIGHTS_SETTINGS, LIGHTS_HEIGHT_LIMITS } from '../../shared/types/lights'
+
+// What sits above the two decks. Same tab pattern as NotesVotePanel.
+type TopScreen = 'pads' | 'lights'
+
+const TOP_SCREENS: { id: TopScreen; label: string }[] = [
+  { id: 'pads', label: 'Pads' },
+  { id: 'lights', label: 'Lights' }
+]
+
+// The operator drags the lights to the height the moment calls for (its limits and its
+// starting value are with the lights settings, where it is saved). On screen they also never
+// get so tall that the decks under them lose their transport buttons and their equaliser:
+// below about 250 pixels the mixer strips no longer fit and run over the crossfader.
+const LIGHTS_RESERVED_PX = 320
 
 // Reads the store here, not in App: a controller fader sends a burst of changes, and each one
 // would otherwise re-render the whole app.
@@ -37,6 +55,35 @@ function ConnectedCrossfader(): React.JSX.Element {
 
 function App(): React.JSX.Element {
   const [showSampling, setShowSampling] = useState(true)
+  const [topScreen, setTopScreen] = useState<TopScreen>('pads')
+  // Kept here, not in the pane: the height chosen is still there after a look at the pads.
+  const [lightsHeight, setLightsHeight] = useState(DEFAULT_LIGHTS_SETTINGS.height)
+  // True once the operator has dragged the lights in this run: from then on the height on
+  // screen is the newest one, and a saved height that arrives late must not replace it.
+  const lightsHeightTouched = useRef(false)
+
+  useEffect(() => {
+    // The height the lights were left at, last time the app ran.
+    window.api
+      .getLightsSettings()
+      .then((settings) => {
+        if (!lightsHeightTouched.current) setLightsHeight(settings.height)
+      })
+      .catch((error: unknown) => reportError('Could not read the lights settings', error))
+  }, [])
+
+  const changeLightsHeight = (height: number): void => {
+    lightsHeightTouched.current = true
+    setLightsHeight(height)
+  }
+
+  // Saved when a drag ends, not while it lasts: a drag changes the height at every move of
+  // the pointer, and each save is a file written to disk.
+  const saveLightsHeight = (height: number): void => {
+    window.api
+      .setLightsSettings({ height })
+      .catch((error: unknown) => reportError('Could not save the height of the lights', error))
+  }
 
   useEffect(() => {
     initAudioEngine()
@@ -112,10 +159,44 @@ function App(): React.JSX.Element {
           rows), with the Crossfader beneath the controls (col 2-3, row 2) -- row 2 sized to
           just the crossfader's height so the controls above get the rest. */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-        {showSampling && (
+        <div className="-mb-1 flex flex-none gap-1" role="tablist" aria-label="Pads or lights">
+          {TOP_SCREENS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={topScreen === id}
+              data-testid={`top-tab-${id}`}
+              onClick={() => setTopScreen(id)}
+              className={cn(
+                'rounded-md px-3 py-1 text-xs font-medium uppercase tracking-wide transition-colors',
+                topScreen === id ? 'bg-white/15 text-text' : 'text-text-muted hover:bg-white/10'
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* The pads leave the screen, not the show: they are still fired from the controller
+            while the lights are in their place. The lights screen only exists while it is
+            looked at: shown, it holds a connection to the ESP32, which has few to give. */}
+        {topScreen === 'pads' && showSampling && (
           <div className="flex justify-center gap-3">
             <PadGrid />
           </div>
+        )}
+        {topScreen === 'lights' && (
+          <ResizablePane
+            height={lightsHeight}
+            onHeightChange={changeLightsHeight}
+            onHeightCommit={saveLightsHeight}
+            minHeight={LIGHTS_HEIGHT_LIMITS.min}
+            reserved={LIGHTS_RESERVED_PX}
+            label="Height of the lights"
+          >
+            <LightsScreen />
+          </ResizablePane>
         )}
 
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto_minmax(0,1fr)] grid-rows-[1fr_auto] gap-3">

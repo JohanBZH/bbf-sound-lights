@@ -9,7 +9,7 @@ type Tab = 'notes' | 'vote' | 'target' | 'ambient'
 
 const TABS: { id: Tab; label: string; Panel: () => React.JSX.Element }[] = [
   { id: 'notes', label: 'Notes', Panel: Notes },
-  { id: 'vote', label: 'Vote', Panel: VotePanel },
+  { id: 'vote', label: 'Applaudimètre', Panel: VotePanel },
   { id: 'target', label: 'Cible', Panel: TargetPanel },
   { id: 'ambient', label: 'Ambiance', Panel: AmbientPanel }
 ]
@@ -22,7 +22,7 @@ export default function NotesVotePanel(): React.JSX.Element {
 
   return (
     <div className="flex h-full w-full flex-col gap-1">
-      <div className="flex gap-1" role="tablist" aria-label="Notes and audience screen">
+      <div className="flex flex-wrap gap-1" role="tablist" aria-label="Notes and audience screen">
         {TABS.map(({ id, label }) => (
           <button
             key={id}
@@ -32,7 +32,7 @@ export default function NotesVotePanel(): React.JSX.Element {
             data-testid={`side-tab-${id}`}
             onClick={() => setTab(id)}
             className={cn(
-              'rounded-md px-3 py-1 text-xs font-medium uppercase tracking-wide transition-colors',
+              'rounded-md px-2 py-1 text-xs font-medium uppercase tracking-wide transition-colors',
               tab === id ? 'bg-white/15 text-text' : 'text-text-muted hover:bg-white/10'
             )}
           >

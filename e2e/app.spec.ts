@@ -785,7 +785,7 @@ test('soundcheck: the native meter runs and a take round-trips through IPC', asy
   await expect(page.getByTestId('live-level-score')).toHaveText(/^\d+$/, { timeout: 10_000 })
 
   // A take stopped before 2 s exercises start/stop end to end without writing a vote file.
-  await page.getByRole('tab', { name: 'Vote' }).click()
+  await page.getByRole('tab', { name: 'Applaudimètre' }).click()
   await page.getByRole('button', { name: /new vote/i }).click()
   await page.getByTestId('vote-start').click()
   await expect(page.getByTestId('live-level-take')).toHaveText('T1', { timeout: 2000 })
@@ -811,7 +811,7 @@ test('soundcheck: Chromium labels the meter device the same way (mic-to-channel-
 // --- The audience screen: a second window, in French, about a choice -----------------------------
 
 test('the audience screen announces, listens, and names the choice or says it is shared', async () => {
-  await page.getByRole('tab', { name: 'Vote' }).click()
+  await page.getByRole('tab', { name: 'Applaudimètre' }).click()
   // The button that opens the screen only exists once there is a vote.
   await page.getByRole('button', { name: /new vote/i }).click()
   const [display] = await Promise.all([

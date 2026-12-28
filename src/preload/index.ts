@@ -57,7 +57,10 @@ const api: AppApi = {
   toggleVoteDisplayFrameless: () => ipcRenderer.invoke('voteDisplay:toggleFrameless'),
   updateVoteDisplay: (state) => ipcRenderer.invoke('voteDisplay:update', state),
   getVoteDisplayState: () => ipcRenderer.invoke('voteDisplay:getState'),
-  onVoteDisplayState: (listener) => subscribe('voteDisplay:state', listener)
+  onVoteDisplayState: (listener) => subscribe('voteDisplay:state', listener),
+  getLightsSettings: () => ipcRenderer.invoke('lights:getSettings'),
+  setLightsSettings: (changes) => ipcRenderer.invoke('lights:setSettings', changes),
+  getLightsStatus: () => ipcRenderer.invoke('lights:getStatus')
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

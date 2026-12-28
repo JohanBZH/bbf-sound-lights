@@ -47,7 +47,10 @@ const api: AppApi = {
   toggleVoteDisplayFrameless: () => Promise.resolve(),
   updateVoteDisplay: () => Promise.resolve(),
   getVoteDisplayState: () => Promise.resolve({ phase: 'ready', labels: [] }),
-  onVoteDisplayState: () => () => {}
+  onVoteDisplayState: () => () => {},
+  getLightsSettings: () => Promise.resolve({ address: '', height: 420 }),
+  setLightsSettings: (changes) => Promise.resolve({ address: '', height: 420, ...changes }),
+  getLightsStatus: () => Promise.resolve(null)
 }
 
 describe('AppApi', () => {

@@ -6,11 +6,9 @@ import {
   parseWledInfo,
   type WledStatePatch
 } from '../shared/lights/wled'
-import type { LightDriver } from './lightDriver'
 
 export interface WledDriverOptions {
-  // An IPv4 address, the one reserved for the ESP32 on the router. A name would work too, but
-  // every frame would then start with a name lookup.
+  // An IPv4 address, the one reserved for the ESP32 on the router.
   host: string
   httpPort?: number
   udpPort?: number
@@ -44,7 +42,7 @@ function describeFailure(error: unknown, timeoutMs: number): string {
  * an answer, a timeout. Requests go out one at a time, as WLED's documentation asks: the
  * ESP32 has little memory and serves parallel requests badly.
  */
-export class WledDriver implements LightDriver {
+export class WledDriver {
   private readonly host: string
   private readonly baseUrl: string
   private readonly udpPort: number
@@ -66,6 +64,10 @@ export class WledDriver implements LightDriver {
     this.socket.on('error', () => undefined)
   }
 
+  /**
+   * Sends one frame: a colour per LED, from the first. Fire and forget: it never throws and
+   * never waits, and a frame that gets lost is simply replaced by the next one.
+   */
   show(frame: readonly Rgb[]): void {
     if (this.closed) return
     try {
@@ -78,6 +80,7 @@ export class WledDriver implements LightDriver {
     }
   }
 
+  /** Asks the device whether it is there. Never rejects: "no" is an answer. */
   async status(): Promise<LightLinkStatus> {
     try {
       const device = parseWledInfo(await this.request('GET', '/json/info'))

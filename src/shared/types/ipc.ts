@@ -4,6 +4,7 @@ import type { LevelReport, MeterStatus, SoundcheckSettings, TakeResult, Vote } f
 import type { TargetSettings } from './target'
 import type { AmbientSettings } from './ambient'
 import type { AudienceDisplayState } from './audience'
+import type { LightLinkStatus, LightsSettings } from './lights'
 
 export interface AppApi {
   getVersion(): Promise<string>
@@ -63,4 +64,12 @@ export interface AppApi {
   updateVoteDisplay(state: AudienceDisplayState): Promise<void>
   getVoteDisplayState(): Promise<AudienceDisplayState>
   onVoteDisplayState(listener: (state: AudienceDisplayState) => void): () => void
+  // Lights: the address of the WLED device. Same contract as the target's settings; what is
+  // not an address is saved as none.
+  getLightsSettings(): Promise<LightsSettings>
+  // Changes the fields given and keeps the others; returns the settings as saved.
+  setLightsSettings(changes: Partial<LightsSettings>): Promise<LightsSettings>
+  // Asks the device whether it is there, now. null: no address has been entered. Never
+  // rejects because the device is away: that is an answer, with its reason.
+  getLightsStatus(): Promise<LightLinkStatus | null>
 }
