@@ -14,6 +14,7 @@ import {
 } from '../components/ui/combobox'
 import SaveNameDialog from './SaveNameDialog'
 import ConfirmDialog from './ConfirmDialog'
+import SavePresetButton from './SavePresetButton'
 
 export default function PresetManager(): React.JSX.Element {
   const presetLibraryVersion = useAppStore((state) => state.presetLibraryVersion)
@@ -118,6 +119,7 @@ export default function PresetManager(): React.JSX.Element {
         </ComboboxContent>
       </Combobox>
 
+      <SavePresetButton />
       <Button
         type="button"
         variant="secondary"

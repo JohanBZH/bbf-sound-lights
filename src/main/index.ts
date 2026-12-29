@@ -1,4 +1,15 @@
-import { app, shell, BrowserWindow, ipcMain, session, dialog, screen, protocol } from 'electron'
+import {
+  app,
+  shell,
+  BrowserWindow,
+  ipcMain,
+  session,
+  dialog,
+  screen,
+  protocol,
+  safeStorage,
+  type IpcMainInvokeEvent
+} from 'electron'
 import { join } from 'path'
 import { promises as fs } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -26,6 +37,9 @@ import { listVotes, writeVote } from './voteStore'
 import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
 import { MeterService, type NativeMeter } from './meterService'
 import { LightsService } from './lightsService'
+import { WebVoteService } from './webVote/webVoteService'
+import { createSessionVault } from './webVote/sessionVault'
+import type { WebVoteSignIn } from '../shared/types/webVote'
 import { AUDIO_EXTENSIONS } from '../shared/audioFormats'
 import { VISUAL_EXTENSIONS } from '../shared/visualFormats'
 import { MEDIA_SCHEME } from '../shared/mediaUrl'
@@ -73,6 +87,32 @@ function targetSettingsPath(): string {
 
 function ambientSettingsPath(): string {
   return join(app.getPath('userData'), 'ambient-settings.json')
+}
+
+// The web vote: its settings in one file, its session in another, encrypted by the system's
+// keychain (see webVote/sessionVault.ts). Made on first use, like the lights.
+let webVoteService: WebVoteService | null = null
+function webVote(): WebVoteService {
+  webVoteService ??= new WebVoteService({
+    settingsPath: join(app.getPath('userData'), 'web-vote-settings.json'),
+    vault: createSessionVault(join(app.getPath('userData'), 'web-vote-session.bin'), safeStorage),
+    notify: (snapshot) => sendToMainWindow('webVote:snapshot', snapshot)
+  })
+  return webVoteService
+}
+
+/**
+ * Whether a request comes from the operator window's own page. The audience window runs the
+ * same code and has no business with the admin's session, and a page shown in a frame (the
+ * lights) is somebody else's: neither is answered.
+ */
+function fromOperatorWindow(event: IpcMainInvokeEvent): boolean {
+  return (
+    mainWindow !== null &&
+    !mainWindow.isDestroyed() &&
+    event.sender === mainWindow.webContents &&
+    event.senderFrame === event.sender.mainFrame
+  )
 }
 
 function lightsSettingsPath(): string {
@@ -446,6 +486,49 @@ app.whenReady().then(() => {
   ipcMain.handle('lights:setSettings', (_event, changes: unknown) => lights().setSettings(changes))
   ipcMain.handle('lights:getStatus', () => lights().status())
 
+  // The web vote. Behind these is the admin's session: they answer the operator window and
+  // nothing else (see fromOperatorWindow).
+  const forOperator =
+    <Args extends unknown[], Result>(handler: (...args: Args) => Result) =>
+    (event: IpcMainInvokeEvent, ...args: Args): Result => {
+      if (!fromOperatorWindow(event)) throw new Error('Not allowed from this window')
+      return handler(...args)
+    }
+  ipcMain.handle(
+    'webVote:getSnapshot',
+    forOperator(() => webVote().getSnapshot())
+  )
+  ipcMain.handle(
+    'webVote:keychain',
+    forOperator(() => webVote().keychain())
+  )
+  ipcMain.handle(
+    'webVote:signIn',
+    forOperator((input: WebVoteSignIn) => webVote().signIn(input))
+  )
+  ipcMain.handle(
+    'webVote:signOut',
+    forOperator(() => webVote().signOut())
+  )
+  ipcMain.handle(
+    'webVote:request',
+    forOperator((method: unknown, path: unknown, body: unknown) =>
+      webVote().request(method, path, body)
+    )
+  )
+  ipcMain.handle(
+    'webVote:roomQr',
+    forOperator(() => webVote().roomQr())
+  )
+  ipcMain.handle(
+    'webVote:refresh',
+    forOperator(() => webVote().refresh())
+  )
+  ipcMain.handle(
+    'webVote:setHeight',
+    forOperator((height: unknown) => webVote().setHeight(height))
+  )
+
   createWindow()
   void startMeterService()
 
@@ -465,6 +548,7 @@ let quitAfterFileWork = false
 app.on('will-quit', (event) => {
   meterService?.dispose()
   lightsService?.dispose()
+  webVoteService?.dispose()
   if (quitAfterFileWork || !hasPendingFileWork()) return
   event.preventDefault()
   quitAfterFileWork = true

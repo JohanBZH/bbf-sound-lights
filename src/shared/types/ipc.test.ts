@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AppApi } from './ipc'
+import { DEFAULT_WEB_VOTE_SETTINGS, SIGNED_OUT_SNAPSHOT } from './webVote'
 
 const api: AppApi = {
   getVersion: () => Promise.resolve('0.1.0'),
@@ -54,7 +55,16 @@ const api: AppApi = {
   onVoteDisplayState: () => () => {},
   getLightsSettings: () => Promise.resolve({ address: '', height: 420 }),
   setLightsSettings: (changes) => Promise.resolve({ address: '', height: 420, ...changes }),
-  getLightsStatus: () => Promise.resolve(null)
+  getLightsStatus: () => Promise.resolve(null),
+  getWebVoteSnapshot: () => Promise.resolve(SIGNED_OUT_SNAPSHOT),
+  onWebVoteSnapshot: () => () => {},
+  getWebVoteKeychain: () => Promise.resolve({ canRemember: false, backend: 'basic_text' }),
+  webVoteSignIn: () => Promise.resolve({ ok: true }),
+  webVoteSignOut: () => Promise.resolve(),
+  webVoteRequest: () => Promise.resolve(null),
+  getWebVoteRoomQr: () => Promise.resolve(null),
+  refreshWebVote: () => Promise.resolve(),
+  setWebVoteHeight: (height) => Promise.resolve({ ...DEFAULT_WEB_VOTE_SETTINGS, height })
 }
 
 describe('AppApi', () => {

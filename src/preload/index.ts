@@ -65,7 +65,16 @@ const api: AppApi = {
   onVoteDisplayState: (listener) => subscribe('voteDisplay:state', listener),
   getLightsSettings: () => ipcRenderer.invoke('lights:getSettings'),
   setLightsSettings: (changes) => ipcRenderer.invoke('lights:setSettings', changes),
-  getLightsStatus: () => ipcRenderer.invoke('lights:getStatus')
+  getLightsStatus: () => ipcRenderer.invoke('lights:getStatus'),
+  getWebVoteSnapshot: () => ipcRenderer.invoke('webVote:getSnapshot'),
+  onWebVoteSnapshot: (listener) => subscribe('webVote:snapshot', listener),
+  getWebVoteKeychain: () => ipcRenderer.invoke('webVote:keychain'),
+  webVoteSignIn: (input) => ipcRenderer.invoke('webVote:signIn', input),
+  webVoteSignOut: () => ipcRenderer.invoke('webVote:signOut'),
+  webVoteRequest: (method, path, body) => ipcRenderer.invoke('webVote:request', method, path, body),
+  getWebVoteRoomQr: () => ipcRenderer.invoke('webVote:roomQr'),
+  refreshWebVote: () => ipcRenderer.invoke('webVote:refresh'),
+  setWebVoteHeight: (height) => ipcRenderer.invoke('webVote:setHeight', height)
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

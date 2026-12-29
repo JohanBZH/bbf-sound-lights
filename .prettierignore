@@ -7,3 +7,5 @@ tsconfig.*.json
 # Go templates: HTML with {{ }} in it, which Prettier would mangle.
 polling-app/web/templates
 polling-app/web/static/vendor
+# Written by a tool from polling-app/api/openapi.yaml (npm run gen:api), never by hand.
+src/shared/webVote/api.gen.ts

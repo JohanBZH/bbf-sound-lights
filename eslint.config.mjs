@@ -18,7 +18,9 @@ export default defineConfig(
       'design-artifacts',
       'docs',
       // The web vote service: Go, and a few plain scripts with no build step.
-      'polling-app'
+      'polling-app',
+      // Generated from the service's interface document (npm run gen:api).
+      'src/shared/webVote/api.gen.ts'
     ]
   },
   tseslint.configs.recommended,

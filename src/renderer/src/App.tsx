@@ -23,28 +23,34 @@ import { reportError } from './lib/reportError'
 import PlaylistLibrary from './ui/PlaylistLibrary'
 import PlaylistPanel from './ui/PlaylistPanel'
 import ConnectionStatus from './ui/ConnectionStatus'
-import SavePresetButton from './ui/SavePresetButton'
 import ChannelControl from './ui/ChannelControl'
 import Crossfader from './ui/Crossfader'
-import { Switch } from './components/ui/switch'
 import LightsScreen from './ui/LightsScreen'
+import WebVoteScreen from './ui/webVote/WebVoteScreen'
+import WebVoteStrip from './ui/webVote/WebVoteStrip'
+import { initWebVote } from './webVote/webVoteController'
 import ResizablePane from './ui/ResizablePane'
 import { cn } from './lib/utils'
 import { DEFAULT_LIGHTS_SETTINGS, LIGHTS_HEIGHT_LIMITS } from '../../shared/types/lights'
+import { WEB_VOTE_HEIGHT_LIMITS } from '../../shared/types/webVote'
 
-// What sits above the two decks. Same tab pattern as NotesVotePanel.
-type TopScreen = 'pads' | 'lights'
+// What sits above the two decks: one thing at a time, or nothing. Chosen in the header, next
+// to the other buttons that decide what is on a screen.
+type TopScreen = 'pads' | 'vote' | 'lights' | 'off'
 
-const TOP_SCREENS: { id: TopScreen; label: string }[] = [
-  { id: 'pads', label: 'Pads' },
-  { id: 'lights', label: 'Lights' }
+const TOP_SCREENS: { id: TopScreen; label: string; title: string }[] = [
+  { id: 'pads', label: 'Pads', title: 'The sample pads' },
+  { id: 'vote', label: 'Vote', title: 'The secret web vote' },
+  { id: 'lights', label: 'Lights', title: 'The lights (WLED)' },
+  { id: 'off', label: 'Off', title: 'Nothing: the playlists and the mixer get the full height' }
 ]
 
-// The operator drags the lights to the height the moment calls for (its limits and its
-// starting value are with the lights settings, where it is saved). On screen they also never
-// get so tall that the decks under them lose their transport buttons and their equaliser:
-// below about 250 pixels the mixer strips no longer fit and run over the crossfader.
-const LIGHTS_RESERVED_PX = 320
+// The operator drags the lights, or the vote, to the height the moment calls for (the limits
+// and the starting value of each are with its settings, where the height is saved). On screen
+// they also never get so tall that the decks under them lose their transport buttons and
+// their equaliser: below about 250 pixels the mixer strips no longer fit and run over the
+// crossfader.
+const TOP_RESERVED_PX = 320
 
 // Reads the store here, not in App: a controller fader sends a burst of changes, and each one
 // would otherwise re-render the whole app.
@@ -55,7 +61,6 @@ function ConnectedCrossfader(): React.JSX.Element {
 }
 
 function App(): React.JSX.Element {
-  const [showSampling, setShowSampling] = useState(true)
   const [topScreen, setTopScreen] = useState<TopScreen>('pads')
   // Kept here, not in the pane: the height chosen is still there after a look at the pads.
   const [lightsHeight, setLightsHeight] = useState(DEFAULT_LIGHTS_SETTINGS.height)
@@ -86,6 +91,18 @@ function App(): React.JSX.Element {
       .catch((error: unknown) => reportError('Could not save the height of the lights', error))
   }
 
+  // The vote's height: the saved one comes with the web vote's settings; a drag in this run
+  // takes over from it, for the same reason as the lights'.
+  const savedVoteHeight = useAppStore((state) => state.webVote.snapshot.settings.height)
+  const [draggedVoteHeight, setDraggedVoteHeight] = useState<number | null>(null)
+  const voteHeight = draggedVoteHeight ?? savedVoteHeight
+
+  const saveVoteHeight = (height: number): void => {
+    window.api
+      .setWebVoteHeight(height)
+      .catch((error: unknown) => reportError('Could not save the height of the vote', error))
+  }
+
   useEffect(() => {
     initAudioEngine()
     initTrackPlayer()
@@ -100,6 +117,8 @@ function App(): React.JSX.Element {
     initTarget().catch((error: unknown) => reportError('Could not start the target', error))
     // Reports its own failure: without the list, the screen still shows the stone.
     void initAmbient()
+    // Reports its own failure too. A session kept from the last run signs in by itself.
+    void initWebVote()
   }, [])
 
   useEffect(() => {
@@ -130,19 +149,44 @@ function App(): React.JSX.Element {
 
   return (
     <div className="flex h-full w-full gap-3 overflow-hidden p-3">
-      {/* Column 1: connection status + live level + audience screen + soundcheck settings + save preset, presets,
-          notes/vote tabs, playlists -- full height */}
+      {/* Column 1: connection status + live level + audience screen + soundcheck settings +
+          what sits above the decks; presets (with their save button); notes/vote tabs;
+          playlists -- full height */}
       <div className="flex w-1/4 min-w-64 flex-col gap-3 overflow-hidden">
-        <div className="flex flex-none items-center justify-between gap-2">
+        {/* Wraps on a narrow window: the choice of screen goes under the rest rather than
+            squeeze it. */}
+        <div className="flex flex-none flex-wrap items-center justify-between gap-2">
           <ConnectionStatus />
           <LiveLevel />
           <AudienceScreenButton />
           <SoundcheckSettingsButton />
-          <SavePresetButton />
-          <label className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground">
-            {showSampling ? 'Hide' : 'Samples'}
-            <Switch checked={showSampling} onCheckedChange={setShowSampling} />
-          </label>
+          <div
+            className="ml-auto flex flex-none overflow-hidden rounded-md border border-white/10"
+            role="tablist"
+            aria-label="What sits above the decks"
+          >
+            {TOP_SCREENS.map(({ id, label, title }) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={topScreen === id}
+                title={title}
+                data-testid={`top-tab-${id}`}
+                onClick={() => setTopScreen(id)}
+                className={cn(
+                  'px-2 py-1.5 text-[0.7rem] font-medium uppercase tracking-wide transition-colors',
+                  topScreen === id
+                    ? id === 'vote'
+                      ? 'bg-tertiary text-white'
+                      : 'bg-white/20 text-text'
+                    : 'text-text-muted hover:bg-white/10'
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="flex-none">
           <PresetManager />
@@ -161,40 +205,36 @@ function App(): React.JSX.Element {
           rows), with the Crossfader beneath the controls (col 2-3, row 2) -- row 2 sized to
           just the crossfader's height so the controls above get the rest. */}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-        <div className="-mb-1 flex flex-none gap-1" role="tablist" aria-label="Pads or lights">
-          {TOP_SCREENS.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={topScreen === id}
-              data-testid={`top-tab-${id}`}
-              onClick={() => setTopScreen(id)}
-              className={cn(
-                'rounded-md px-3 py-1 text-xs font-medium uppercase tracking-wide transition-colors',
-                topScreen === id ? 'bg-white/15 text-text' : 'text-text-muted hover:bg-white/10'
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
         {/* The pads leave the screen, not the show: they are still fired from the controller
-            while the lights are in their place. The lights screen only exists while it is
-            looked at: shown, it holds a connection to the ESP32, which has few to give. */}
-        {topScreen === 'pads' && showSampling && (
+            while something else is in their place. The lights screen only exists while it is
+            looked at: shown, it holds a connection to the ESP32, which has few to give. The
+            vote is the opposite: it is followed by the main process whatever is on screen,
+            and a room that is open stays visible as one line (the strip). */}
+        {topScreen === 'pads' && (
           <div className="flex justify-center gap-3">
             <PadGrid />
           </div>
         )}
+        {topScreen === 'vote' && (
+          <ResizablePane
+            height={voteHeight}
+            onHeightChange={setDraggedVoteHeight}
+            onHeightCommit={saveVoteHeight}
+            minHeight={WEB_VOTE_HEIGHT_LIMITS.min}
+            reserved={TOP_RESERVED_PX}
+            label="Height of the vote"
+          >
+            <WebVoteScreen />
+          </ResizablePane>
+        )}
+        {topScreen !== 'vote' && <WebVoteStrip onOpen={() => setTopScreen('vote')} />}
         {topScreen === 'lights' && (
           <ResizablePane
             height={lightsHeight}
             onHeightChange={changeLightsHeight}
             onHeightCommit={saveLightsHeight}
             minHeight={LIGHTS_HEIGHT_LIMITS.min}
-            reserved={LIGHTS_RESERVED_PX}
+            reserved={TOP_RESERVED_PX}
             label="Height of the lights"
           >
             <LightsScreen />

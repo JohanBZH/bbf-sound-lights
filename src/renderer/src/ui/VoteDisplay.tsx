@@ -3,10 +3,14 @@ import type { VoteDisplayBar, VoteDisplayState } from '../../../shared/types/sou
 import {
   isAmbientDisplayState,
   isTargetDisplayState,
+  isWebVoteDisplayState,
   type AudienceDisplayState
 } from '../../../shared/types/audience'
 import TargetScreen from './TargetDisplay'
 import AmbientScreen from './AmbientDisplay'
+import WebVoteAudienceScreen from './WebVoteDisplay'
+import { webScreenKey } from '../../../shared/webVote/webVote'
+import Choices from './VoteDisplayChoices'
 // The typeface is bundled: the show machine may have no network, and the page's security
 // policy only loads fonts shipped with the app anyway. Cinzel is under the Open Font License.
 import '@fontsource/cinzel/latin-400.css'
@@ -25,29 +29,6 @@ function joinWithEt(labels: string[]): string {
   const clean = named(labels)
   if (clean.length <= 1) return clean[0] ?? ''
   return `${clean.slice(0, -1).join(', ')} et ${clean[clean.length - 1]}`
-}
-
-/**
- * The options, as announced: "A / B / C". A long list breaks between two options; an option
- * is only broken itself when it is longer than a whole line (see the stylesheet).
- */
-function Choices({ labels }: { labels: string[] }): React.JSX.Element {
-  return (
-    <p className="vote-display__choices" data-testid="vote-display-choices">
-      {labels.map((label, index) => (
-        <span key={index} className="vote-display__choice">
-          {label}
-          {/* The slash stays with the option before it: a line may end with one, never
-              start with one. */}
-          {index < labels.length - 1 && (
-            <span className="vote-display__choice-separator" aria-hidden="true">
-              /
-            </span>
-          )}
-        </span>
-      ))}
-    </p>
-  )
 }
 
 /** One bar per option. `lit` are the options the screen is talking about (numbered from 1). */
@@ -207,6 +188,8 @@ export default function VoteDisplay(): React.JSX.Element {
         <AmbientScreen key={state.path ?? ''} state={state} />
       ) : isTargetDisplayState(state) ? (
         <TargetScreen state={state} />
+      ) : isWebVoteDisplayState(state) ? (
+        <WebVoteAudienceScreen key={webScreenKey(state)} state={state} />
       ) : (
         // Keyed by what is shown: a new screen is a new element, which fades in.
         <VoteScreen key={screenKey(state)} state={state} />

@@ -12,6 +12,7 @@ import { createSoundcheckSlice, type SoundcheckSlice } from './soundcheckSlice'
 import { createNoticesSlice, type NoticesSlice } from './noticesSlice'
 import { createTargetSlice, type TargetSlice } from './targetSlice'
 import { createAmbientSlice, type AmbientSlice } from './ambientSlice'
+import { createWebVoteSlice, type WebVoteSlice } from './webVoteSlice'
 
 export type MidiConnectionStatus = 'connected' | 'disconnected'
 
@@ -165,7 +166,8 @@ const initialPads: Record<PadId, PadState> = Object.fromEntries(
   ALL_PAD_IDS.map((padId) => [padId, { ...DEFAULT_PAD_ENTRY, pressed: false, playing: false }])
 ) as Record<PadId, PadState>
 
-export interface AppState extends SoundcheckSlice, NoticesSlice, TargetSlice, AmbientSlice {
+export interface AppState
+  extends SoundcheckSlice, NoticesSlice, TargetSlice, AmbientSlice, WebVoteSlice {
   midiConnection: MidiConnectionState
   setMidiConnection: (status: MidiConnectionStatus, deviceName: string | null) => void
 
@@ -321,6 +323,7 @@ export const useAppStore = create<AppState>()((set) => ({
   ...createNoticesSlice(set),
   ...createTargetSlice(set),
   ...createAmbientSlice(set),
+  ...createWebVoteSlice(set),
 
   midiConnection: { status: 'disconnected', deviceName: null },
   setMidiConnection: (status, deviceName) => set({ midiConnection: { status, deviceName } }),

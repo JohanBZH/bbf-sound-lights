@@ -3,6 +3,8 @@ import { useAppStore } from '../store/appStore'
 import { initialAmbientState } from '../store/ambientSlice'
 import { initialTargetState } from '../store/targetSlice'
 import { initialSoundcheckState } from '../store/soundcheckSlice'
+import { initialWebVoteState } from '../store/webVoteSlice'
+import { SIGNED_OUT_SNAPSHOT, type AdminState } from '../../../shared/types/webVote'
 import { audienceScreenOwner, resetAudienceScreen, showOnAudienceScreen } from './audienceScreen'
 import {
   closeAudienceScreen,
@@ -37,6 +39,7 @@ beforeEach(() => {
     ambient: initialAmbientState,
     target: initialTargetState,
     soundcheck: initialSoundcheckState,
+    webVote: initialWebVoteState,
     notices: []
   })
   store().setSoundcheckSettings({ device: 'usb', scale: SCALE })
@@ -106,6 +109,34 @@ describe('what the audience screen opens on', () => {
 
     showOnAudienceScreen('ambient', { phase: 'ambient', path: null, fit: 'cover' })
     expect(screenToOpenOn()).toBe('target')
+  })
+
+  it('is the web vote while a question is on the phones, and it shows that question', async () => {
+    const state: AdminState = {
+      version: 3,
+      room: { id: 1, name: 'Essai', code: '482715', link: '', limit: 150, participants: 12 },
+      question: { id: 9, text: 'Le dragon ?', options: ['Oui', 'Non'], counts: [3, 1], votes: 4 },
+      lastResult: null,
+      waiting: [],
+      proposals: [],
+      mc: null
+    }
+    const online = { ...SIGNED_OUT_SNAPSHOT, link: 'online' as const, account: 'regie', state }
+    store().setWebVoteSnapshot(online)
+    expect(screenToOpenOn()).toBe('web')
+
+    await openAudienceScreenByDefault()
+    expect(lastScreen()).toEqual({
+      phase: 'web-question',
+      text: 'Le dragon ?',
+      options: ['Oui', 'Non']
+    })
+    expect(audienceScreenOwner()).toBe('web')
+
+    // A room that is open with nothing on the phones is not something in progress.
+    store().setWebVoteSnapshot({ ...online, state: { ...state, question: null } })
+    resetAudienceScreen()
+    expect(screenToOpenOn()).toBe('ambient')
   })
 
   it('an idle interaction that had the screen last does not keep it', () => {

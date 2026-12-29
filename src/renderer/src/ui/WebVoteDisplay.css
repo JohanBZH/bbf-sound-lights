@@ -1,0 +1,95 @@
+/* The secret vote on the audience screen. Everything here is sized on the window, like the
+   rest of the screen: it is read from the back of a room, on a projector of unknown size. */
+
+.web-join {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6vw;
+  max-width: 100%;
+}
+
+/* Square, as large as the height allows. Its white margin is part of the code: a reader
+   needs the quiet zone around it. Never smoothed: each module must stay a sharp square. */
+.web-join__qr {
+  flex: none;
+  width: min(34vw, 62vh);
+  height: min(34vw, 62vh);
+  border-radius: 0.6vw;
+  background: #fff;
+  image-rendering: pixelated;
+  box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.6);
+}
+
+.web-join__words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2vh;
+}
+
+.web-join__hint {
+  margin: 0;
+  /* Two lines of the same length rather than one long and one word alone. */
+  text-wrap: balance;
+  font-size: clamp(1.1rem, 2.4vw, 2.6rem);
+  letter-spacing: 0.08em;
+  color: rgb(from var(--ink) r g b / 0.72);
+}
+
+/* An address is typed letter by letter: no capitals forced on it, and it may break anywhere
+   rather than leave the screen. */
+.web-join__host {
+  margin: 0;
+  font-size: clamp(1.6rem, min(4.4vw, 9vh), 5rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.web-join__code {
+  margin: 0;
+  font-size: clamp(2.6rem, min(8vw, 16vh), 9rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  /* Digits of one width, so the two groups of three line up. */
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+}
+
+/* A question can be 200 characters long and has up to six choices under it: all of it is
+   smaller than on the screens that show three words, so that it holds on the screen. The
+   selectors start from the screen's own class: the general rules for a title and for the
+   choices come later in the page, and at equal weight the later rule wins. */
+.vote-display--web-question .vote-display__screen {
+  gap: 2.4vh;
+}
+
+.vote-display--web-question .vote-display__title {
+  max-width: 88vw;
+  font-size: clamp(1.6rem, min(4.4vw, 8vh), 5.2rem);
+  text-wrap: balance;
+}
+
+.vote-display--web-question .vote-display__choices {
+  font-size: clamp(1.3rem, min(3.4vw, 6.4vh), 4.2rem);
+}
+
+.vote-display--web-question .vote-display__subtitle {
+  font-size: clamp(0.9rem, min(1.9vw, 3.6vh), 2.2rem);
+  color: rgb(from var(--ink) r g b / 0.6);
+}
+
+/* A tall, narrow window: the code under the picture. */
+@media (max-aspect-ratio: 1/1) {
+  .web-join {
+    flex-direction: column;
+    gap: 4vh;
+  }
+
+  .web-join__qr {
+    width: min(60vw, 40vh);
+    height: min(60vw, 40vh);
+  }
+}

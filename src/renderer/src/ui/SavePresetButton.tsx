@@ -31,9 +31,17 @@ export default function SavePresetButton(): React.JSX.Element {
 
   return (
     <>
-      <Button type="button" size="sm" onClick={() => setDialogOpen(true)}>
+      {/* Icon only, like its neighbours in the preset panel: the name is for assistive
+          technology and for the tooltip. */}
+      <Button
+        type="button"
+        size="icon"
+        aria-label="Save preset"
+        title="Save the pads and the mixer as a preset"
+        onClick={() => setDialogOpen(true)}
+        data-testid="save-preset"
+      >
         <Save />
-        Save preset
       </Button>
       <SaveNameDialog
         open={dialogOpen}

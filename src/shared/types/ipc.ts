@@ -5,6 +5,15 @@ import type { TargetSettings } from './target'
 import type { AmbientSettings } from './ambient'
 import type { AudienceDisplayState } from './audience'
 import type { LightLinkStatus, LightsSettings } from './lights'
+import type {
+  WebVoteAnswer,
+  WebVoteKeychain,
+  WebVoteMethod,
+  WebVoteSettings,
+  WebVoteSignIn,
+  WebVoteSignInResult,
+  WebVoteSnapshot
+} from './webVote'
 
 export interface AppApi {
   getVersion(): Promise<string>
@@ -79,4 +88,20 @@ export interface AppApi {
   // Asks the device whether it is there, now. null: no address has been entered. Never
   // rejects because the device is away: that is an answer, with its reason.
   getLightsStatus(): Promise<LightLinkStatus | null>
+  // The web vote, a service on a server. The main process holds the session and makes the
+  // requests; the page gets the picture of things (asked once, then told at each change)
+  // and asks for admin actions by their path. Answered to the operator window only.
+  getWebVoteSnapshot(): Promise<WebVoteSnapshot>
+  onWebVoteSnapshot(listener: (snapshot: WebVoteSnapshot) => void): () => void
+  // Whether a session can be kept between two runs, and by what: it needs the system's
+  // keychain. Asked by the sign-in form only, because answering consults the keychain.
+  getWebVoteKeychain(): Promise<WebVoteKeychain>
+  webVoteSignIn(input: WebVoteSignIn): Promise<WebVoteSignInResult>
+  webVoteSignOut(): Promise<void>
+  // null: not signed in, not an admin route, or the service did not answer.
+  webVoteRequest(method: WebVoteMethod, path: string, body?: unknown): Promise<WebVoteAnswer | null>
+  // The QR code of the open room as a `data:` address, or null.
+  getWebVoteRoomQr(): Promise<string | null>
+  refreshWebVote(): Promise<void>
+  setWebVoteHeight(height: number): Promise<WebVoteSettings>
 }

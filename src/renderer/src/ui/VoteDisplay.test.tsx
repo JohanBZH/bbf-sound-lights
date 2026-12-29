@@ -346,3 +346,65 @@ describe('VoteDisplay showing an ambient background', () => {
     expect(screen.queryByTestId('vote-display-title')).toBeNull()
   })
 })
+
+describe('VoteDisplay showing the secret web vote', () => {
+  it('shows how to join: the QR code, the address and the code in two groups', () => {
+    const push = renderDisplay()
+    push({
+      phase: 'web-join',
+      qr: 'data:image/png;base64,iVBORw0KGgo=',
+      host: 'vote.example',
+      code: '482715'
+    })
+    expect(screen.getByTestId('vote-display')).toHaveAttribute('data-phase', 'web-join')
+    expect(screen.getByTestId('web-display-qr')).toHaveAttribute(
+      'src',
+      'data:image/png;base64,iVBORw0KGgo='
+    )
+    expect(screen.getByTestId('web-display-host')).toHaveTextContent('vote.example')
+    expect(screen.getByTestId('web-display-code')).toHaveTextContent('482 715')
+    expect(screen.getByTestId('web-display-join')).toHaveTextContent('Scannez le code')
+  })
+
+  it('without the picture, still says where to go and which code to type', () => {
+    const push = renderDisplay()
+    push({ phase: 'web-join', qr: null, host: 'vote.example', code: '482715' })
+    expect(screen.queryByTestId('web-display-qr')).not.toBeInTheDocument()
+    expect(screen.getByTestId('web-display-join')).toHaveTextContent('Rendez-vous sur')
+    expect(screen.getByTestId('web-display-join')).not.toHaveTextContent('Scannez')
+    expect(screen.getByTestId('web-display-code')).toHaveTextContent('482 715')
+  })
+
+  it('shows the question and its choices, in French, and nothing about the votes', () => {
+    const push = renderDisplay()
+    push({
+      phase: 'web-question',
+      text: 'Qui porte la couronne ?',
+      options: ['La reine Aliénor', 'Le chevalier noir']
+    })
+    expect(screen.getByTestId('web-display-text')).toHaveTextContent('Qui porte la couronne ?')
+    expect(screen.getByTestId('vote-display-choices')).toHaveTextContent(
+      'La reine Aliénor/Le chevalier noir'
+    )
+    expect(screen.getByTestId('web-display-question')).toHaveTextContent(
+      'Votez sur votre téléphone'
+    )
+    expect(screen.getByTestId('web-display-question')).not.toHaveTextContent(/\d/)
+  })
+
+  it('goes from the question to the result screen of a choice', () => {
+    const push = renderDisplay()
+    push({ phase: 'web-question', text: 'Q ?', options: ['A', 'B'] })
+    push({
+      phase: 'choice',
+      takeNumber: 1,
+      bars: [
+        { label: 'A', level: 1 },
+        { label: 'B', level: 0.5 }
+      ]
+    })
+    expect(screen.queryByTestId('web-display-question')).not.toBeInTheDocument()
+    expect(screen.getByTestId('vote-display-kicker')).toHaveTextContent('Votre choix')
+    expect(screen.getByTestId('vote-display-title')).toHaveTextContent('A')
+  })
+})
