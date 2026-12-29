@@ -9,6 +9,7 @@ import PadGrid from './ui/PadGrid'
 import PresetManager from './ui/PresetManager'
 import NotesVotePanel from './ui/NotesVotePanel'
 import LiveLevel from './ui/LiveLevel'
+import AudienceScreenButton from './ui/AudienceScreenButton'
 import SoundcheckSettingsButton from './ui/SoundcheckSettingsButton'
 import FallbackWarning from './ui/FallbackWarning'
 import Notices from './ui/Notices'
@@ -82,12 +83,13 @@ function App(): React.JSX.Element {
 
   return (
     <div className="flex h-full w-full gap-3 overflow-hidden p-3">
-      {/* Column 1: connection status + live level + soundcheck settings + save preset, presets,
+      {/* Column 1: connection status + live level + audience screen + soundcheck settings + save preset, presets,
           notes/vote tabs, playlists -- full height */}
       <div className="flex w-1/4 min-w-64 flex-col gap-3 overflow-hidden">
         <div className="flex flex-none items-center justify-between gap-2">
           <ConnectionStatus />
           <LiveLevel />
+          <AudienceScreenButton />
           <SoundcheckSettingsButton />
           <SavePresetButton />
           <label className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground">

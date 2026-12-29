@@ -32,6 +32,7 @@
           <button data-tab="live" aria-pressed="true">Live</button>
           <button data-tab="waiting">Waiting list <span id="count-waiting" class="badge"></span></button>
           <button data-tab="proposals">Proposals <span id="count-proposals" class="badge"></span></button>
+          <button data-tab="programmes">Programmes</button>
           <button data-tab="history">History</button>
           <button data-tab="settings">Settings</button>
           <button data-tab="status">Status</button>
@@ -101,6 +102,31 @@
         <div class="card">
           <h2>Proposals from the MC</h2>
           <ul id="proposals" class="list"></ul>
+        </div>
+      </section>
+
+      <section id="tab-programmes" hidden>
+        <div class="card">
+          <h2>Programmes</h2>
+          <p class="hint">An evening prepared in advance. Opening the room with one gives the room its name and limit, and puts its questions on the waiting list. The programme itself stays as it is.</p>
+          <ul id="programmes" class="list"></ul>
+        </div>
+        <div class="card">
+          <h2 id="programme-form-title">New programme</h2>
+          <form id="programme-form">
+            <div class="row">
+              <label>Name <input name="name" maxlength="80" required /></label>
+              <label>Audience limit <input name="limit" type="number" min="10" max="300" value="150" required /></label>
+            </div>
+            <label>Questions: one block per question, the question on the first line, then one option per line (2 to 6). Leave an empty line between questions.
+              <textarea name="questions" rows="14" spellcheck="false"></textarea>
+            </label>
+            <p class="error" role="alert" hidden></p>
+            <div class="row">
+              <button class="primary" id="programme-save">Save the programme</button>
+              <button type="button" id="programme-cancel" hidden>Cancel</button>
+            </div>
+          </form>
         </div>
       </section>
 

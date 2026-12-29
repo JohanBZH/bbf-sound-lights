@@ -44,9 +44,14 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, status int, code
 //
 //	if !s.readJSON(w, r, &in) { return }
 func (s *Server) readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	// Stops reading, and fails, past maxBody: nobody can make the service hold a huge body
-	// in memory.
-	body := http.MaxBytesReader(w, r.Body, maxBody)
+	return s.readJSONUpTo(w, r, v, maxBody)
+}
+
+// readJSONUpTo is readJSON for the few routes whose body is legitimately larger.
+func (s *Server) readJSONUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	// Stops reading, and fails, past the limit: nobody can make the service hold a huge
+	// body in memory.
+	body := http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(body)
 	// A field the route does not know is more likely a mistake in the page than something
 	// to ignore quietly.
@@ -92,6 +97,9 @@ var refusals = []struct {
 	{store.ErrRoomAlreadyOpen, http.StatusConflict, "room_open"},
 	{store.ErrStaleOrder, http.StatusConflict, "stale_order"},
 	{store.ErrUserExists, http.StatusConflict, "name_taken"},
+	{store.ErrNoProgramme, http.StatusNotFound, "not_found"},
+	{store.ErrProgrammeExists, http.StatusConflict, "name_taken"},
+	{store.ErrTooManyProgrammes, http.StatusConflict, "too_many_programmes"},
 }
 
 // fail answers a request that the store refused or could not serve.

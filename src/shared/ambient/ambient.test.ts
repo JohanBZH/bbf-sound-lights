@@ -5,7 +5,9 @@ import {
   ambientDisplayState,
   normalizeAmbientSettings,
   removeAmbientItem,
-  selectedAmbientPath
+  selectedAmbientPath,
+  AMBIENT_TEXT_MAX,
+  tidyAmbientText
 } from './ambient'
 import { DEFAULT_AMBIENT_SETTINGS, type AmbientSettings } from '../types/ambient'
 
@@ -147,5 +149,39 @@ describe('removeAmbientItem', () => {
 
   it('goes back to the stone when the one shown is removed', () => {
     expect(removeAmbientItem(SETTINGS, 'b').selectedId).toBeNull()
+  })
+})
+
+describe('the text', () => {
+  it('is kept as one tidy line, and left out when empty', () => {
+    expect(
+      normalizeAmbientSettings({ ...SETTINGS, text: '  Bienvenue \n à   la taverne ' }).text
+    ).toBe('Bienvenue à la taverne')
+    expect(normalizeAmbientSettings({ ...SETTINGS, text: '   ' })).toEqual(SETTINGS)
+    expect(normalizeAmbientSettings({ ...SETTINGS, text: 42 })).toEqual(SETTINGS)
+    expect(normalizeAmbientSettings(SETTINGS)).not.toHaveProperty('text')
+  })
+
+  it('is cut at the limit, without splitting an accented letter or an emoji', () => {
+    expect(tidyAmbientText('é'.repeat(AMBIENT_TEXT_MAX + 30))).toBe('é'.repeat(AMBIENT_TEXT_MAX))
+    const cut = tidyAmbientText('a'.repeat(AMBIENT_TEXT_MAX - 1) + '🎭🎭')
+    expect([...cut]).toHaveLength(AMBIENT_TEXT_MAX)
+    expect(cut.endsWith('🎭')).toBe(true)
+  })
+
+  it('goes to the screen with the background, or over the stone alone', () => {
+    expect(ambientDisplayState({ ...SETTINGS, text: 'Entracte' })).toEqual({
+      phase: 'ambient',
+      path: '/shows/feu.webm',
+      fit: 'contain',
+      text: 'Entracte'
+    })
+    expect(ambientDisplayState({ ...SETTINGS, selectedId: null, text: 'Entracte' })).toEqual({
+      phase: 'ambient',
+      path: null,
+      fit: 'contain',
+      text: 'Entracte'
+    })
+    expect(ambientDisplayState(SETTINGS)).not.toHaveProperty('text')
   })
 })

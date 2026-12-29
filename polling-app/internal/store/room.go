@@ -78,34 +78,39 @@ func (s *Store) OpenRoom(ctx context.Context, name string, limit int) (Room, err
 
 	var room Room
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		_, err := openRoom(ctx, tx)
-		if err == nil {
-			return ErrRoomAlreadyOpen
-		}
-		if !errors.Is(err, ErrNoRoom) {
-			return err
-		}
-
-		now := s.Now().Unix()
-		res, err := tx.ExecContext(ctx,
-			`INSERT INTO room (name, code, status, max_participants, created_at, last_activity_at)
-			 VALUES (?, ?, 'open', ?, ?, ?)`,
-			name, code, limit, now, now)
-		if err != nil {
-			return fmt.Errorf("insert room: %w", err)
-		}
-		id, err := res.LastInsertId()
-		if err != nil {
-			return err
-		}
-		room, err = scanRoom(tx.QueryRowContext(ctx,
-			"SELECT "+roomColumns+" FROM room WHERE id = ?", id))
-		if err != nil {
+		var err error
+		if room, err = s.insertRoom(ctx, tx, name, code, limit); err != nil {
 			return err
 		}
 		return bumpStaff(ctx, tx)
 	})
 	return room, err
+}
+
+// insertRoom creates the open room inside a transaction, or refuses with ErrRoomAlreadyOpen.
+// It is shared by the two ways of opening one: empty, and with a programme.
+func (s *Store) insertRoom(ctx context.Context, tx *sql.Tx, name, code string, limit int) (Room, error) {
+	_, err := openRoom(ctx, tx)
+	if err == nil {
+		return Room{}, ErrRoomAlreadyOpen
+	}
+	if !errors.Is(err, ErrNoRoom) {
+		return Room{}, err
+	}
+
+	now := s.Now().Unix()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO room (name, code, status, max_participants, created_at, last_activity_at)
+		 VALUES (?, ?, 'open', ?, ?, ?)`,
+		name, code, limit, now, now)
+	if err != nil {
+		return Room{}, fmt.Errorf("insert room: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Room{}, err
+	}
+	return scanRoom(tx.QueryRowContext(ctx, "SELECT "+roomColumns+" FROM room WHERE id = ?", id))
 }
 
 // CurrentRoom returns the open room, or ErrNoRoom.

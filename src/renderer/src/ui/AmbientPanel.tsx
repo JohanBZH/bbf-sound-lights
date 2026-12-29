@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react'
-import { ImagePlus, Monitor, X } from 'lucide-react'
+import { Check, ImagePlus, Monitor, X } from 'lucide-react'
 import { useAppStore } from '../store/appStore'
 import {
   chooseAmbientFiles,
   openAmbientDisplay,
   removeAmbient,
   selectAmbient,
-  setAmbientFit
+  setAmbientFit,
+  setAmbientText
 } from '../soundcheck/ambientController'
 import { reportError } from '../lib/reportError'
 import { mediaUrlForPath } from '../../../shared/mediaUrl'
 import { visualKind } from '../../../shared/visualFormats'
 import type { AmbientFit } from '../../../shared/types/ambient'
+import { AMBIENT_TEXT_MAX, tidyAmbientText } from '../../../shared/ambient/ambient'
 import { Button } from '../components/ui/button'
+import { Input } from '../components/ui/input'
 import { cn } from '../lib/utils'
 
 const FITS: { fit: AmbientFit; label: string; hint: string }[] = [
@@ -38,8 +41,8 @@ const selectedTile = (selected: boolean): string =>
   selected ? 'border-primary ring-1 ring-primary' : 'border-white/15'
 
 // Operator view of "Ambiance": the backgrounds the audience screen can rest on. Clicking one
-// selects it; "Start screen" puts the selection on the audience screen. The list is saved as
-// it changes, like the target's settings.
+// selects it; "Show on screen" gives the ambiance the audience screen (and opens the window
+// if it is closed). The list is saved as it changes, like the target's settings.
 export default function AmbientPanel(): React.JSX.Element {
   const settings = useAppStore((state) => state.ambient.settings)
   // Files that are in the list and cannot be read right now (moved, deleted, unplugged).
@@ -62,6 +65,18 @@ export default function AmbientPanel(): React.JSX.Element {
 
   const run = (action: Promise<void>, context: string): void => {
     void action.catch((error: unknown) => reportError(context, error))
+  }
+
+  // The text is on the audience screen: it must not follow the typing, letter by letter and
+  // typo by typo. What is typed is a draft, shown to the public only once validated (Enter
+  // or the button). `null`: nothing is being typed, the field shows the text in place.
+  const shownText = settings.text ?? ''
+  const [draft, setDraft] = useState<string | null>(null)
+  const typedText = draft ?? shownText
+  const textChanged = tidyAmbientText(typedText) !== shownText
+  const applyText = (text: string): void => {
+    setDraft(null)
+    run(setAmbientText(text), 'Could not change the text')
   }
 
   return (
@@ -87,7 +102,7 @@ export default function AmbientPanel(): React.JSX.Element {
           data-testid="ambient-open"
         >
           <Monitor />
-          Start screen
+          Show on screen
         </Button>
         <div className="ml-auto flex gap-1" role="group" aria-label="Placement">
           {FITS.map(({ fit, label, hint }) => (
@@ -108,6 +123,55 @@ export default function AmbientPanel(): React.JSX.Element {
           ))}
         </div>
       </div>
+
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          applyText(typedText)
+        }}
+      >
+        <Input
+          aria-label="Text on the screen"
+          placeholder="Text in the middle of the screen"
+          maxLength={AMBIENT_TEXT_MAX}
+          value={typedText}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            // Escape gives the draft up. It must not also close the audience screen, which
+            // is what Escape does in this window.
+            if (event.key === 'Escape' && draft !== null) {
+              event.preventDefault()
+              setDraft(null)
+            }
+          }}
+          className="h-8"
+          data-testid="ambient-text"
+        />
+        <Button
+          type="submit"
+          size="icon-sm"
+          variant={textChanged ? 'default' : 'outline'}
+          disabled={!textChanged}
+          aria-label="Put the text on the screen"
+          title="Put the text on the screen (Enter)"
+          data-testid="ambient-text-apply"
+        >
+          <Check />
+        </Button>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          disabled={shownText === '' && typedText === ''}
+          aria-label="Remove the text"
+          title="Remove the text"
+          onClick={() => applyText('')}
+          data-testid="ambient-text-clear"
+        >
+          <X />
+        </Button>
+      </form>
 
       <ul
         className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2"

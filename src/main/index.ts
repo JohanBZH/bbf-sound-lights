@@ -12,7 +12,9 @@ import {
   listPlaylists,
   deletePlaylist,
   renamePlaylist,
-  setPlaylistTrackNote
+  setPlaylistTrackNote,
+  setPlaylistTrackPlayed,
+  clearPlaylistPlayed
 } from './playlistStore'
 import { fileWorkSettled, hasPendingFileWork } from './jsonFile'
 import { findMissingFiles, readTrackDurations } from './trackMetadata'
@@ -184,6 +186,15 @@ function sendToMainWindow(channel: string, payload: unknown): void {
 }
 let voteDisplayState: AudienceDisplayState = { phase: 'ready', labels: [] }
 
+const isVoteDisplayOpen = (): boolean =>
+  voteDisplayWindow !== null && !voteDisplayWindow.isDestroyed()
+
+// The operator window shows whether the audience window is there (its header button). Only
+// this process knows: the window can be closed from its own title bar or with Escape.
+function tellVoteDisplayOpen(): void {
+  sendToMainWindow('voteDisplay:openChanged', isVoteDisplayOpen())
+}
+
 // Put the audience display in a normal framed, movable and resizable window on another screen
 // than the main window's display. Double-clicking its content toggles fullscreen (frameless);
 // leaving fullscreen restores the framed window.
@@ -236,7 +247,10 @@ function createVoteDisplayWindow(): void {
     }
   })
   window.on('closed', () => {
-    if (voteDisplayWindow === window) voteDisplayWindow = null
+    if (voteDisplayWindow === window) {
+      voteDisplayWindow = null
+      tellVoteDisplayOpen()
+    }
   })
   window.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
@@ -252,6 +266,7 @@ function createVoteDisplayWindow(): void {
   }
 
   voteDisplayWindow = window
+  tellVoteDisplayOpen()
 }
 
 function createWindow(): void {
@@ -359,6 +374,14 @@ app.whenReady().then(() => {
   ipcMain.handle('playlist:setTrackNote', (_event, name: string, trackId: string, note: string) =>
     setPlaylistTrackNote(playlistsDir(), name, trackId, note)
   )
+  ipcMain.handle(
+    'playlist:setTrackPlayed',
+    (_event, name: string, trackId: string, played: boolean) =>
+      setPlaylistTrackPlayed(playlistsDir(), name, trackId, played === true)
+  )
+  ipcMain.handle('playlist:clearPlayed', (_event, name: string) =>
+    clearPlaylistPlayed(playlistsDir(), name)
+  )
   ipcMain.handle('vote:list', () => listVotes(votesDir()))
   ipcMain.handle('vote:write', (_event, vote: Vote) => writeVote(votesDir(), vote))
   ipcMain.handle('soundcheck:getSettings', async () => {
@@ -377,6 +400,7 @@ app.whenReady().then(() => {
     () => meterService?.stopTake() ?? { maxDbfs: null, durationMs: 0, clipped: false, device: null }
   )
   ipcMain.handle('voteDisplay:open', () => createVoteDisplayWindow())
+  ipcMain.handle('voteDisplay:isOpen', () => isVoteDisplayOpen())
   ipcMain.handle('voteDisplay:close', () => {
     if (voteDisplayWindow && !voteDisplayWindow.isDestroyed()) voteDisplayWindow.close()
   })

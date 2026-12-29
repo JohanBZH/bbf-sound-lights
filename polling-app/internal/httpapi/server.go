@@ -104,7 +104,7 @@ type route struct {
 // routes is the whole surface of the service, in one place. A test compares this table with
 // api/openapi.yaml: a route added here and not there, or the reverse, fails it.
 func (s *Server) routes() []route {
-	admin, mc := s.only(auth.Admin), s.only(auth.MC)
+	admin, mc, staff := s.only(auth.Admin), s.only(auth.MC), s.only(auth.Admin, auth.MC)
 	return []route{
 		// Pages. "{$}" means "exactly /": without it, "/" would match every path that no
 		// other pattern claims.
@@ -124,9 +124,9 @@ func (s *Server) routes() []route {
 		// Signing in and out, for both accounts.
 		{"POST /api/session", s.handleSignIn},
 		{"DELETE /api/session", s.handleSignOut},
-		{"GET /api/me", mc(s.handleMe)},
+		{"GET /api/me", staff(s.handleMe)},
 
-		// The MC. "mc" lets the admin in too: see auth.Role.Allows.
+		// The MC, and the MC only: see only.
 		{"GET /api/mc/state", mc(s.handleMCState)},
 		{"GET /api/mc/events", mc(s.handleStaffEvents)},
 		{"GET /api/mc/proposals", mc(s.handleMyProposals)},
@@ -149,6 +149,11 @@ func (s *Server) routes() []route {
 		{"POST /api/admin/questions/{id}/again", admin(s.handleAgain)},
 		{"POST /api/admin/proposals/{id}/accept", admin(s.handleAccept)},
 		{"POST /api/admin/proposals/{id}/reject", admin(s.handleReject)},
+		{"GET /api/admin/programmes", admin(s.handleProgrammes)},
+		{"POST /api/admin/programmes", admin(s.handleCreateProgramme)},
+		{"GET /api/admin/programmes/{id}", admin(s.handleProgramme)},
+		{"PUT /api/admin/programmes/{id}", admin(s.handleReplaceProgramme)},
+		{"DELETE /api/admin/programmes/{id}", admin(s.handleDeleteProgramme)},
 		{"GET /api/admin/history", admin(s.handleHistory)},
 		{"GET /api/admin/devices", admin(s.handleDevices)},
 		{"DELETE /api/admin/devices/{id}", admin(s.handleForgetDevice)},

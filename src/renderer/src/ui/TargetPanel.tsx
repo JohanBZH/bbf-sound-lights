@@ -225,7 +225,7 @@ export default function TargetPanel(): React.JSX.Element {
         )}
         <Button type="button" size="sm" variant="secondary" onClick={handleOpenDisplay}>
           <Monitor />
-          Start screen
+          Show on screen
         </Button>
         {running && (
           <span className="text-xs tabular-nums text-text-muted" data-testid="target-status">

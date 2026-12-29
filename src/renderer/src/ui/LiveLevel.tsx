@@ -35,7 +35,7 @@ export default function LiveLevel(): React.JSX.Element {
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-1 flex-col justify-center gap-1 rounded-lg border bg-background-soft px-2 py-1',
+        'flex min-w-0 max-w-28 flex-1 flex-col justify-center gap-1 rounded-lg border bg-background-soft px-2 py-1',
         takeRecording ? 'border-destructive/70' : 'border-white/10'
       )}
       title={title}

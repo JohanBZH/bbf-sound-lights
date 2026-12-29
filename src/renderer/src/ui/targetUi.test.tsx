@@ -243,7 +243,7 @@ describe('TargetPanel attempt', () => {
   it('opens the audience screen on the target', async () => {
     const user = userEvent.setup()
     render(<TargetPanel />)
-    await user.click(screen.getByRole('button', { name: /start screen/i }))
+    await user.click(screen.getByRole('button', { name: /show on screen/i }))
     await waitFor(() => expect(api.openVoteDisplay).toHaveBeenCalled())
     expect(api.updateVoteDisplay).toHaveBeenCalledWith({
       phase: 'target-ready',
@@ -259,7 +259,7 @@ describe('NotesVotePanel', () => {
     await user.click(screen.getByRole('tab', { name: 'Cible' }))
     expect(screen.getByTestId('target-panel')).toBeInTheDocument()
     expect(screen.queryByTestId('notes-panel')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: 'Vote' }))
+    await user.click(screen.getByRole('tab', { name: 'Applaudimètre' }))
     expect(screen.getByTestId('vote-panel')).toBeInTheDocument()
     expect(screen.queryByTestId('target-panel')).not.toBeInTheDocument()
   })

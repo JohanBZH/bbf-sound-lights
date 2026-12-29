@@ -9,6 +9,9 @@ export interface PlaylistTrackEntry {
   // Scoped to this (playlist, track) pairing -- the same file can carry a different note in
   // a different playlist. See PlaylistQueueTrack in appStore.ts for the in-memory counterpart.
   note?: string
+  // Ticked by hand in Playlist A to follow a show: this track has been played tonight. Kept
+  // in the file (absent means not played), so that the marks survive closing the app.
+  played?: boolean
 }
 
 export interface Playlist {

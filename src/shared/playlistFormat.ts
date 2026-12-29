@@ -35,6 +35,9 @@ export function normalizePlaylist(raw: unknown): { playlist: Playlist; migrated:
     if (typeof entry.note === 'string' && entry.note !== '') {
       track.note = entry.note
     }
+    if (entry.played === true) {
+      track.played = true
+    }
     tracks.push(track)
   }
   return { playlist: { tracks }, migrated }
@@ -57,4 +60,36 @@ export function setSavedTrackNote(
     updated.note = note
   }
   return saved.map((entry, i) => (i === index ? updated : entry))
+}
+
+/** Ticks or unticks one entry's "played" mark. Returns null if nothing changes. */
+export function setSavedTrackPlayed(
+  saved: PlaylistTrackEntry[],
+  trackId: string,
+  played: boolean
+): PlaylistTrackEntry[] | null {
+  const index = saved.findIndex((entry) => entry.id === trackId)
+  if (index === -1 || (saved[index].played === true) === played) {
+    return null
+  }
+  const updated: PlaylistTrackEntry = { ...saved[index] }
+  if (played) {
+    updated.played = true
+  } else {
+    delete updated.played
+  }
+  return saved.map((entry, i) => (i === index ? updated : entry))
+}
+
+/** Unticks every entry, for a new show. Returns null if none was ticked. */
+export function clearSavedPlayed(saved: PlaylistTrackEntry[]): PlaylistTrackEntry[] | null {
+  if (!saved.some((entry) => entry.played === true)) {
+    return null
+  }
+  return saved.map((entry) => {
+    if (entry.played !== true) return entry
+    const cleared: PlaylistTrackEntry = { ...entry }
+    delete cleared.played
+    return cleared
+  })
 }

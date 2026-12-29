@@ -196,25 +196,40 @@ func (s *Server) handleAdminState(w http.ResponseWriter, r *http.Request, _ stor
 
 func (s *Server) handleOpenRoom(w http.ResponseWriter, r *http.Request, _ store.Session) {
 	var in struct {
-		Name  string `json:"name"`
-		Limit *int   `json:"limit"`
+		Name      string `json:"name"`
+		Limit     *int   `json:"limit"`
+		Programme *int64 `json:"programme"`
 	}
 	if !s.readJSON(w, r, &in) {
 		return
 	}
-	name := strings.Join(strings.Fields(in.Name), " ")
-	if name == "" {
-		name = "Spectacle"
+	var (
+		room store.Room
+		err  error
+	)
+	if in.Programme != nil {
+		// The programme brings the name, the limit and the questions; a name or a limit
+		// sent with it would be a second source for the same thing.
+		if in.Name != "" || in.Limit != nil {
+			s.refuse(w, r, http.StatusBadRequest, "bad_request", "with a programme, the name and the limit come from it")
+			return
+		}
+		room, err = s.store.OpenRoomWith(r.Context(), *in.Programme)
+	} else {
+		name := strings.Join(strings.Fields(in.Name), " ")
+		if name == "" {
+			name = "Spectacle"
+		}
+		if len([]rune(name)) > vote.MaxNameLen {
+			s.refuse(w, r, http.StatusBadRequest, "bad_request", "the name of the room is too long")
+			return
+		}
+		limit := vote.DefaultLimit
+		if in.Limit != nil {
+			limit = *in.Limit
+		}
+		room, err = s.store.OpenRoom(r.Context(), name, limit)
 	}
-	if len([]rune(name)) > 80 {
-		s.refuse(w, r, http.StatusBadRequest, "bad_request", "the name of the room is too long")
-		return
-	}
-	limit := vote.DefaultLimit
-	if in.Limit != nil {
-		limit = *in.Limit
-	}
-	room, err := s.store.OpenRoom(r.Context(), name, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -298,11 +313,17 @@ func (s *Server) content(w http.ResponseWriter, r *http.Request, in questionIn) 
 	return c, true
 }
 
-// id reads the {id} of the path. A path such as /questions/abc names nothing that exists.
+// id reads the {id} of a question's path. A path such as /questions/abc names nothing that
+// exists.
 func (s *Server) id(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	return s.pathID(w, r, store.ErrNotFound)
+}
+
+// pathID reads the {id} of the path, and answers with missing when it cannot be an id.
+func (s *Server) pathID(w http.ResponseWriter, r *http.Request, missing error) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		s.fail(w, r, store.ErrNotFound)
+		s.fail(w, r, missing)
 		return 0, false
 	}
 	return id, true

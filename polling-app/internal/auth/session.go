@@ -13,10 +13,11 @@ const (
 	MC    Role = "mc"    // sees the counts and the outcome, proposes questions
 )
 
-// Allows says whether an account with role r may use something reserved to role need. The
-// admin can do everything the MC can.
-func (r Role) Allows(need Role) bool {
-	return r == need || r == Admin
+// MayBeRemembered says whether a session of this role may last RememberLifetime in a browser.
+// Only the MC's: a tablet that falls into other hands can then read counts and send
+// proposals, nothing more. A remembered admin browser would hand over the whole show.
+func (r Role) MayBeRemembered() bool {
+	return r == MC
 }
 
 // How long a sign-in lasts.

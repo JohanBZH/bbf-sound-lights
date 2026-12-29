@@ -148,7 +148,8 @@ function VoteScreen({ state }: { state: VoteDisplayState }): React.JSX.Element {
   )
 }
 
-// Audience-facing window opened on the second display by "Start screen". It is passive: the
+// Audience-facing window, opened on the second display by the header's screen button (or by
+// a panel's "Show on screen"). It is passive: the
 // operator window decides what it shows (a vote's screen, the target's or an ambient
 // background, see audienceScreen) and sends it through the main process.
 export default function VoteDisplay(): React.JSX.Element {

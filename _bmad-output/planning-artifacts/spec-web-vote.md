@@ -143,9 +143,11 @@ Accounts
 
 - WR20. Two roles with accounts: admin and MC. Passwords have at least 12 characters and are
   stored with Argon2id. There is no default password.
-- WR21. On signing in, a device can be remembered for 90 days. The admin sees the remembered
-  devices and can forget any of them. Changing a password forgets all the devices of that
-  account.
+- WR21. On signing in, the MC's device can be remembered for 90 days. The admin sees the
+  remembered devices and can forget any of them. Changing a password forgets all the devices of
+  that account.
+- WR24. The admin prepares programmes (a name, an audience limit, up to 30 questions in order),
+  at most 50, and opens a room with one of them.
 
 Operation
 
@@ -261,7 +263,14 @@ question     id, text, options[2..6], position, proposed_by,
              status (proposed | waiting | open | closed | cancelled | rejected),
              room, opened_at, closed_at, counts[], outcome
 vote         question, token_hash, option_index, updated_at  primary key (question, token_hash)
+programme    id, name, max_participants, questions[0..30], created_at, updated_at
 ```
+
+A programme is an evening prepared in advance (decided 2026-12-28, kept on the server so that
+both admin screens see the same list and the nightly copy covers it). It is a template: opening
+a room with it copies its questions to the waiting list, and the copies live their own life.
+Its questions sit in one column, as a question's options do, because they are always read and
+written together; replacing a programme sends all of it, and the last save wins.
 
 While a question is open its counts are computed from the votes when read; there is no counter
 to drift out of step. Closing a question is one transaction: the status changes, the counts are
@@ -296,7 +305,7 @@ Sign-in, for both accounts
   The desktop app adds `"token": true` and receives the session in the answer instead of a
   cookie.
 
-MC (signed in as MC or admin)
+MC (signed in as MC, and as MC only)
 
 - `GET /api/mc/state` and `GET /api/mc/events`.
 - `GET /api/mc/proposals`, `POST /api/mc/proposals`.
@@ -310,6 +319,9 @@ Admin (signed in as admin)
 - `GET /api/admin/events`: counters and new proposals, live.
 - Accounts: create or reset the MC account. Devices: list, forget.
 - History: past rooms and their questions with results.
+- Programmes: list, create, read, replace as a whole, delete. Opening a room with `programme`
+  gives it the programme's name and limit and copies its questions to the waiting list, in one
+  transaction.
 - `GET /api/admin/metrics`: the figures of the status page.
 - `GET /api/openapi.yaml` and `GET /api/docs`: the document and the Scalar page.
 
@@ -349,8 +361,14 @@ Sessions and remembered devices
 - The admin page lists the remembered devices with a label ("iPad, Safari"), the date of last
   use, and a button to forget each one. A lost tablet is handled there.
 - What a remembered MC device can do if it falls into other hands: read live counts and send
-  proposals. Not push, close or edit. That is why remembering is reasonable for the MC. For the
-  admin on the web I would leave it off by habit; the desktop app keeps its own (section 10.5).
+  proposals. Not push, close or edit. That is why remembering is reasonable for the MC. An
+  admin browser is never remembered: the service ignores the request, whatever page sends it.
+  The desktop app is the exception, since its token is kept by the operating system and not
+  by a browser (section 10.5).
+- The two roles are separate, not ranked (decided 2026-12-28). The admin's session is refused
+  on the MC's routes as the MC's is on the admin's, and the MC's page turns an admin away.
+  Before that, the admin's password worked on the MC's page, where "remember this device" is
+  offered: a tablet could end up holding an admin session for 90 days.
 - The desktop app uses the same sessions, carried in a header instead of a cookie.
 
 Requests

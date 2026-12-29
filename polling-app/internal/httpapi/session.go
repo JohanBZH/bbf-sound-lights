@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/JohanBZH/bbf-sound-lights/polling-app/internal/auth"
@@ -66,11 +67,15 @@ func (s *Server) clearSession(w http.ResponseWriter) {
 // staffHandler is a handler that knows who is asking.
 type staffHandler func(w http.ResponseWriter, r *http.Request, who store.Session)
 
-// only returns the wrapper that reserves handlers to a role. This is where every staff route
-// is protected: a handler wrapped by it cannot run without a valid session of that role, and
-// a route that forgets the wrapper does not compile into the table, since its handler has the
-// wrong type.
-func (s *Server) only(need auth.Role) func(staffHandler) http.HandlerFunc {
+// only returns the wrapper that reserves handlers to the roles listed. This is where every
+// staff route is protected: a handler wrapped by it cannot run without a valid session of one
+// of those roles, and a route that forgets the wrapper does not compile into the table, since
+// its handler has the wrong type.
+//
+// The roles are separate, not ranked: the admin's session is refused on the MC's routes as
+// the MC's is on the admin's. An admin password typed on the MC's tablet must not work
+// there, or the tablet ends up holding the keys to the whole show.
+func (s *Server) only(allowed ...auth.Role) func(staffHandler) http.HandlerFunc {
 	return func(next staffHandler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			token, inHeader := s.sessionToken(r)
@@ -88,7 +93,7 @@ func (s *Server) only(need auth.Role) func(staffHandler) http.HandlerFunc {
 				return
 			}
 			// 401 says "I do not know who you are", 403 "I know, and the answer is no".
-			if !who.Role.Allows(need) {
+			if !slices.Contains(allowed, who.Role) {
 				s.refuse(w, r, http.StatusForbidden, "forbidden", "this account may not do that")
 				return
 			}
@@ -176,7 +181,11 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 	if !in.Token {
 		label = deviceLabel(r.UserAgent())
 	}
-	if _, err := s.store.CreateSession(r.Context(), user.ID, store.HashToken(token), label, in.Remember); err != nil {
+	// Decided here and not by the page: a page only hides the checkbox, and anyone can send
+	// the field. The desktop app is the exception, since it keeps its token in the
+	// operating system's own safe and not in a browser.
+	remember := in.Remember && (user.Role.MayBeRemembered() || in.Token)
+	if _, err := s.store.CreateSession(r.Context(), user.ID, store.HashToken(token), label, remember); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -186,7 +195,7 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 	if in.Token {
 		me.Token = token
 	} else {
-		s.setSession(w, token, in.Remember)
+		s.setSession(w, token, remember)
 	}
 	s.writeJSON(w, r, http.StatusOK, me)
 }

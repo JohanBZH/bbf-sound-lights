@@ -226,7 +226,8 @@ paths:
       security: []
       description: |
         Checks the name and the password, and opens a session: 12 hours, or 90 days after the last
-        use when `remember` is true.
+        use when `remember` is true. Only the MC's session can be remembered in a browser: for an
+        admin `remember` is ignored, unless the session is asked as a `token` (the desktop app).
 
         Attempts are counted per address and per account, right or wrong. The answer to a wrong
         password and to an unknown name is the same, and takes the same time.
@@ -306,6 +307,8 @@ paths:
                 $ref: '#/components/schemas/MCState'
         '401':
           $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/mc/events:
     get:
@@ -326,6 +329,8 @@ paths:
           description: The stream (`text/event-stream`).
         '401':
           $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/mc/proposals:
     get:
@@ -344,6 +349,8 @@ paths:
                 $ref: '#/components/schemas/ProposalList'
         '401':
           $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       tags: [mc]
       operationId: propose
@@ -376,7 +383,13 @@ paths:
         '401':
           $ref: '#/components/responses/NotSignedIn'
         '403':
-          $ref: '#/components/responses/CrossOrigin'
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '429':
           $ref: '#/components/responses/TooMany'
 
@@ -427,6 +440,10 @@ paths:
       summary: Open a room.
       description: |
         One room at a time. The room gets a new six-digit code.
+
+        With `programme`, the room takes the programme's name and limit, and its questions join the
+        end of the waiting list in order. Both happen, or neither: a refusal leaves no room and
+        adds no question.
       security:
         - session: []
         - bearer: []
@@ -445,7 +462,8 @@ paths:
                 $ref: '#/components/schemas/AdminRoom'
         '400':
           description: |
-            Not JSON (`bad_request`), or a limit outside 10 to 300 (`bad_limit`).
+            Not JSON, or a name or a limit sent together with a programme (`bad_request`), or a
+            limit outside 10 to 300 (`bad_limit`).
           content:
             application/json:
               schema:
@@ -456,6 +474,13 @@ paths:
           description: |
             The request was sent by a page of another site (`cross_origin`).
             This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            No programme has this id (`not_found`).
           content:
             application/json:
               schema:
@@ -999,6 +1024,192 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/admin/programmes:
+    get:
+      tags: [admin]
+      operationId: programmes
+      summary: The programmes, by name, without their questions.
+      description: |
+        A programme is an evening prepared in advance: a name, an audience limit and questions in
+        order. It is a template. `POST /api/admin/room` with `programme` copies its questions to
+        the waiting list; nothing done to the copies changes the programme.
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The list. At most 50.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgrammeList'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [admin]
+      operationId: createProgramme
+      summary: Save a new programme.
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgrammeInput'
+      responses:
+        '201':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Programme'
+        '400':
+          description: |
+            Not JSON (`bad_request`), or the programme breaks a rule (`bad_programme`): its name,
+            its limit, or one of its questions, which the message then names.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            Another programme has this name (`name_taken`), or there are already 50
+            (`too_many_programmes`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/admin/programmes/{id}:
+    get:
+      tags: [admin]
+      operationId: programme
+      summary: One programme, with its questions.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '200':
+          description: The programme.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Programme'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: |
+            No programme has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      tags: [admin]
+      operationId: replaceProgramme
+      summary: Replace a programme as a whole.
+      description: |
+        The name, the limit and every question are replaced by what is sent. The last save wins.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgrammeInput'
+      responses:
+        '200':
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Programme'
+        '400':
+          description: |
+            Not JSON (`bad_request`), or the programme breaks a rule (`bad_programme`): its name,
+            its limit, or one of its questions, which the message then names.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            No programme has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            Another programme has this name (`name_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      tags: [admin]
+      operationId: deleteProgramme
+      summary: Delete a programme.
+      description: |
+        Rooms opened with it keep their questions: those were copies.
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      security:
+        - session: []
+        - bearer: []
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '403':
+          description: |
+            The request was sent by a page of another site (`cross_origin`).
+            This account may not do that (`forbidden`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            No programme has this id (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /api/admin/history:
     get:
       tags: [admin]
@@ -1375,6 +1586,8 @@ components:
             - not_allowed
             - stale_order
             - name_taken
+            - bad_programme
+            - too_many_programmes
             - internal
           description: Stable code, safe to switch on.
         message:
@@ -1394,7 +1607,9 @@ components:
         remember:
           type: boolean
           default: false
-          description: Keep this device signed in for 90 days after its last use.
+          description: |
+            Keep this device signed in for 90 days after its last use. Ignored for an admin who
+            does not ask for a `token`.
         token:
           type: boolean
           default: false
@@ -1430,10 +1645,81 @@ components:
           items:
             type: string
 
+    ProgrammeInput:
+      type: object
+      required: [name, questions]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: 1 to 80 characters once spaces are tidied. Unique whatever the capitals.
+        limit:
+          type: integer
+          minimum: 10
+          maximum: 300
+          default: 150
+          description: The audience limit the room will take.
+        questions:
+          type: array
+          maxItems: 30
+          description: In the order they will wait. May be empty while the programme is being written.
+          items:
+            $ref: '#/components/schemas/QuestionInput'
+
+    Programme:
+      type: object
+      required: [id, name, limit, questions, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        limit:
+          type: integer
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuestionInput'
+        updatedAt:
+          type: string
+          format: date-time
+
+    ProgrammeList:
+      type: object
+      required: [programmes]
+      additionalProperties: false
+      properties:
+        programmes:
+          type: array
+          items:
+            type: object
+            required: [id, name, limit, questions, updatedAt]
+            additionalProperties: false
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              limit:
+                type: integer
+              questions:
+                type: integer
+                description: How many questions the programme holds.
+              updatedAt:
+                type: string
+                format: date-time
+
     RoomInput:
       type: object
       additionalProperties: false
       properties:
+        programme:
+          type: integer
+          minimum: 1
+          description: |
+            Open the room with this programme. `name` and `limit` must then be left out: they come
+            from the programme.
         name:
           type: string
           maxLength: 80

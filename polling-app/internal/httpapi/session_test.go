@@ -68,10 +68,35 @@ func TestSignIn(t *testing.T) {
 		t.Errorf("me: %d %s", me.status, me.body)
 	}
 
-	// "Remember this device": 90 days.
-	kept := s.phone().post("/api/session", map[string]any{"name": adminName, "password": goodPassword, "remember": true})
+	// "Remember this device": 90 days, for the MC.
+	s.account(mcName, auth.MC, goodPassword)
+	kept := s.phone().post("/api/session", map[string]any{"name": mcName, "password": goodPassword, "remember": true})
 	if c := kept.cookie("session"); c == nil || c.MaxAge != int(auth.RememberLifetime.Seconds()) {
 		t.Errorf("remembered session cookie: %+v", c)
+	}
+}
+
+// The checkbox of the MC's page must not be a way to leave an admin session on a tablet for
+// three months: the service decides, whatever the request asks.
+func TestAnAdminBrowserIsNeverRemembered(t *testing.T) {
+	s := newService(t)
+	s.account(adminName, auth.Admin, goodPassword)
+
+	b := s.phone()
+	a := b.post("/api/session", map[string]any{"name": adminName, "password": goodPassword, "remember": true})
+	if c := a.cookie("session"); a.status != 200 || c == nil || c.MaxAge != int(auth.SessionLifetime.Seconds()) {
+		t.Fatalf("admin asking to be remembered: %d, cookie %+v, want a cookie of one evening", a.status, c)
+	}
+	// The desktop app is the exception: its token is not kept in a browser.
+	app := s.phone()
+	a = app.post("/api/session", map[string]any{"name": adminName, "password": goodPassword, "remember": true, "token": true})
+	token := field(a, "token").(string)
+
+	later := time.Now().Add(auth.SessionLifetime + time.Hour)
+	s.store.Now = func() time.Time { return later }
+	want(t, "the admin's browser a day later", b.get("/api/me"), 401, "not_signed_in")
+	if me := app.do("GET", "/api/me", nil, "Authorization", "Bearer "+token); me.status != 200 {
+		t.Errorf("the desktop app a day later: %d %s", me.status, me.body)
 	}
 }
 
@@ -107,9 +132,9 @@ func TestSessionCookieOverHTTPS(t *testing.T) {
 	}
 }
 
-// Every staff route of the table is tried without a session, and every admin route with the
-// MC's session. A route added later without its guard fails here without anyone having to
-// remember to test it.
+// Every staff route of the table is tried without a session, and with the session of the
+// other role: the admin's routes as MC, the MC's as admin. A route added later without its
+// guard fails here without anyone having to remember to test it.
 func TestEveryStaffRouteAsksWhoIsThere(t *testing.T) {
 	s := newService(t)
 	admin := s.admin()
@@ -120,8 +145,8 @@ func TestEveryStaffRouteAsksWhoIsThere(t *testing.T) {
 	for _, pattern := range s.api.Routes() {
 		method, path, _ := strings.Cut(pattern, " ")
 		adminOnly := strings.HasPrefix(path, "/api/admin/") || path == "/api/openapi.yaml" || path == "/api/docs"
-		mcToo := strings.HasPrefix(path, "/api/mc/") || path == "/api/me"
-		if !adminOnly && !mcToo {
+		mcOnly := strings.HasPrefix(path, "/api/mc/")
+		if !adminOnly && !mcOnly && path != "/api/me" {
 			continue
 		}
 		checked++
@@ -133,19 +158,26 @@ func TestEveryStaffRouteAsksWhoIsThere(t *testing.T) {
 		a := nobody.do(method, path, nil, "Authorization", "Bearer made-up-token")
 		want(t, pattern+" with a made-up token", a, 401, "not_signed_in")
 
+		// The other role is refused, streams included: a refusal is an ordinary answer.
 		if adminOnly {
 			want(t, pattern+" as MC", mc.do(method, path, nil), 403, "forbidden")
-		} else if strings.HasSuffix(path, "/events") {
-			continue // a stream: opening it is tested with the streams
-		} else if a := mc.do(method, path, nil); a.status == 401 || a.status == 403 {
-			t.Errorf("%s as MC: refused with %d", pattern, a.status)
 		}
-		// The admin gets past the guard everywhere: whatever the answer, it is not 401/403.
+		if mcOnly {
+			want(t, pattern+" as admin", admin.do(method, path, nil), 403, "forbidden")
+		}
 		if strings.HasSuffix(path, "/events") {
-			continue
+			continue // a stream: opening it with the right role is tested with the streams
 		}
-		if a := admin.do(method, path, nil); a.status == 401 || a.status == 403 {
-			t.Errorf("%s as admin: refused with %d", pattern, a.status)
+		// The right role gets past the guard: whatever the answer, it is not 401 or 403.
+		if !adminOnly {
+			if a := mc.do(method, path, nil); a.status == 401 || a.status == 403 {
+				t.Errorf("%s as MC: refused with %d", pattern, a.status)
+			}
+		}
+		if !mcOnly {
+			if a := admin.do(method, path, nil); a.status == 401 || a.status == 403 {
+				t.Errorf("%s as admin: refused with %d", pattern, a.status)
+			}
 		}
 	}
 	if checked < 25 {

@@ -33,6 +33,9 @@ const api: AppApi = {
     ipcRenderer.invoke('playlist:rename', from, to, overwrite),
   setPlaylistTrackNote: (name, trackId, note) =>
     ipcRenderer.invoke('playlist:setTrackNote', name, trackId, note),
+  setPlaylistTrackPlayed: (name, trackId, played) =>
+    ipcRenderer.invoke('playlist:setTrackPlayed', name, trackId, played),
+  clearPlaylistPlayed: (name) => ipcRenderer.invoke('playlist:clearPlayed', name),
   // Synchronous, renderer/preload-side call (not an IPC round trip) -- webUtils.getPathForFile
   // is the modern replacement for the deprecated File.path property, needed to resolve a
   // real filesystem path from a File object dropped in from the OS in a contextIsolated
@@ -54,6 +57,8 @@ const api: AppApi = {
   setAmbientSettings: (settings) => ipcRenderer.invoke('ambient:setSettings', settings),
   openVoteDisplay: () => ipcRenderer.invoke('voteDisplay:open'),
   closeVoteDisplay: () => ipcRenderer.invoke('voteDisplay:close'),
+  isVoteDisplayOpen: () => ipcRenderer.invoke('voteDisplay:isOpen'),
+  onVoteDisplayOpen: (listener) => subscribe('voteDisplay:openChanged', listener),
   toggleVoteDisplayFrameless: () => ipcRenderer.invoke('voteDisplay:toggleFrameless'),
   updateVoteDisplay: (state) => ipcRenderer.invoke('voteDisplay:update', state),
   getVoteDisplayState: () => ipcRenderer.invoke('voteDisplay:getState'),

@@ -156,14 +156,11 @@ func TestOnlySoManyAtOnce(t *testing.T) {
 }
 
 func TestRoles(t *testing.T) {
-	if !Admin.Allows(Admin) || !Admin.Allows(MC) || !MC.Allows(MC) {
-		t.Error("a role was refused what it may do")
+	if !MC.MayBeRemembered() {
+		t.Error("the MC's device cannot be remembered")
 	}
-	if MC.Allows(Admin) {
-		t.Error("the MC was allowed an admin action")
-	}
-	if Role("").Allows(MC) || Role("guest").Allows(MC) {
-		t.Error("an unknown role was allowed something")
+	if Admin.MayBeRemembered() || Role("").MayBeRemembered() || Role("guest").MayBeRemembered() {
+		t.Error("a role other than the MC's can be remembered")
 	}
 	if a, b := NewToken(), NewToken(); a == b || len(a) < 26 {
 		t.Errorf("tokens %q and %q", a, b)

@@ -108,7 +108,7 @@ func TestTheContractSaysWhoMayCall(t *testing.T) {
 
 			staff := strings.HasPrefix(path, "/api/admin/") || strings.HasPrefix(path, "/api/mc/") ||
 				path == "/api/me" || path == "/api/openapi.yaml" || path == "/api/docs"
-			adminOnly := staff && !strings.HasPrefix(path, "/api/mc/") && path != "/api/me"
+			oneRole := staff && path != "/api/me" // every staff route but this one refuses a role
 			_, has401 := op.Responses["401"]
 			_, has403 := op.Responses["403"]
 
@@ -120,8 +120,8 @@ func TestTheContractSaysWhoMayCall(t *testing.T) {
 				if !has401 {
 					t.Errorf("%s does not document the answer without a session (401)", name)
 				}
-				if adminOnly && !has403 {
-					t.Errorf("%s does not document the answer to the MC (403)", name)
+				if oneRole && !has403 {
+					t.Errorf("%s does not document the answer to the other role (403)", name)
 				}
 			case path == "/api/state" || path == "/api/events" || path == "/api/vote":
 				if !slices.Equal(schemes, []string{"voter"}) {
@@ -174,6 +174,7 @@ func TestTheContractListsEveryRefusalCode(t *testing.T) {
 		admin.post("/api/admin/questions/"+itoa(int(asked.ID))+"/push", nil),                                           // not_allowed
 		admin.put("/api/admin/waiting", map[string]any{"ids": []int{999}}),                                             // stale_order
 		admin.put("/api/admin/mc", map[string]any{"name": adminName, "password": goodPassword}),                        // name_taken
+		admin.post("/api/admin/programmes", map[string]any{"name": "", "questions": []any{}}),                          // bad_programme
 	} {
 		seen[a.code()] = true
 	}
@@ -192,10 +193,10 @@ func TestTheContractListsEveryRefusalCode(t *testing.T) {
 			t.Errorf("the service answers %q, which api/openapi.yaml does not list", code)
 		}
 	}
-	// room_full, too_many and internal are provoked in their own tests; with them, the
+	// room_full, too_many, too_many_programmes and internal are provoked in their own tests; with them, the
 	// requests above must have produced every code of the list.
 	for _, code := range known {
-		if !seen[code] && code != "room_full" && code != "too_many" && code != "internal" {
+		if !seen[code] && code != "room_full" && code != "too_many" && code != "too_many_programmes" && code != "internal" {
 			t.Errorf("api/openapi.yaml lists %q and nothing above produced it", code)
 		}
 	}

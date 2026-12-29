@@ -54,6 +54,8 @@ export interface PlaylistQueueTrack {
   // carry a different note in a different playlist. Saved automatically when the queue comes
   // from a saved playlist (see playlist/playlistController.ts).
   note?: string
+  // Ticked by hand in Playlist A: played tonight. Saved like the note. Absent: not played.
+  played?: boolean
 }
 
 export interface PlaylistQueueState {
@@ -216,6 +218,10 @@ export interface AppState extends SoundcheckSlice, NoticesSlice, TargetSlice, Am
   cycleRepeatMode: (channel: Channel) => void
   // Also updates the same entry in the other deck when both are bound to the same playlist.
   setTrackNote: (channel: Channel, index: number, note: string) => void
+  // The "played" marks of a show. Like the note, a mark belongs to the playlist entry: the
+  // other deck's copy follows when both are bound to the same playlist.
+  setTrackPlayed: (channel: Channel, index: number, played: boolean) => void
+  clearPlayedMarks: (channel: Channel) => void
 
   // Bookkeeping for the saved-playlist binding, called by playlistController once the main
   // process has confirmed the file operation.
@@ -273,6 +279,41 @@ function toQueueTracks(entries: PlaylistTrackEntry[]): PlaylistQueueTrack[] {
     seen.add(id)
     return { ...entry, id }
   })
+}
+
+/** The same entry with its "played" mark set, or without the field when it is not played. */
+function withPlayed(track: PlaylistQueueTrack, played: boolean): PlaylistQueueTrack {
+  if ((track.played === true) === played) return track
+  const next: PlaylistQueueTrack = { ...track }
+  if (played) next.played = true
+  else delete next.played
+  return next
+}
+
+/**
+ * Applies a change to the entries of a deck, and to the same entries of the other deck when
+ * both are bound to the same playlist: what is saved with the playlist entry (its note, its
+ * "played" mark) belongs to the entry, so both copies must show the same thing.
+ */
+function changeEntries(
+  state: AppState,
+  channel: Channel,
+  change: (track: PlaylistQueueTrack) => PlaylistQueueTrack
+): Partial<Pick<AppState, 'queue1' | 'queue2'>> {
+  const queue = state[queueKey(channel)]
+  const changes: Partial<Pick<AppState, 'queue1' | 'queue2'>> = {
+    [queueKey(channel)]: { ...queue, tracks: queue.tracks.map(change) }
+  }
+  const otherKey = queueKey(channel === 1 ? 2 : 1)
+  const other = state[otherKey]
+  if (queue.loadedPlaylistName !== null && other.loadedPlaylistName === queue.loadedPlaylistName) {
+    const ids = new Set(queue.tracks.map((track) => track.id))
+    changes[otherKey] = {
+      ...other,
+      tracks: other.tracks.map((track) => (ids.has(track.id) ? change(track) : track))
+    }
+  }
+  return changes
 }
 
 export const useAppStore = create<AppState>()((set) => ({
@@ -401,6 +442,8 @@ export const useAppStore = create<AppState>()((set) => ({
           ? end
           : Math.min(Math.max(Math.trunc(toIndex), 0), end)
       const copy: PlaylistQueueTrack = { ...source, id: newId() }
+      // The mark says "this entry was played tonight": the copy is another entry.
+      delete copy.played
       const tracks = [...queue.tracks.slice(0, index), copy, ...queue.tracks.slice(index)]
 
       // The mirror image of removeQueueTrack: whatever sat at or after the new entry moved
@@ -590,25 +633,21 @@ export const useAppStore = create<AppState>()((set) => ({
       const queue = state[queueKey(channel)]
       if (index < 0 || index >= queue.tracks.length) return {}
       const trackId = queue.tracks[index].id
-      const withNote = (tracks: PlaylistQueueTrack[]): PlaylistQueueTrack[] =>
-        tracks.map((track) => (track.id === trackId ? { ...track, note } : track))
-
-      const changes: Partial<Pick<AppState, 'queue1' | 'queue2'>> = {
-        [queueKey(channel)]: { ...queue, tracks: withNote(queue.tracks) }
-      }
-      // Both decks can be bound to the same playlist. The note belongs to the playlist entry,
-      // so the other deck's copy of that entry must show the same text.
-      const otherKey = queueKey(channel === 1 ? 2 : 1)
-      const other = state[otherKey]
-      if (
-        queue.loadedPlaylistName !== null &&
-        other.loadedPlaylistName === queue.loadedPlaylistName &&
-        other.tracks.some((track) => track.id === trackId)
-      ) {
-        changes[otherKey] = { ...other, tracks: withNote(other.tracks) }
-      }
-      return changes
+      return changeEntries(state, channel, (track) =>
+        track.id === trackId ? { ...track, note } : track
+      )
     }),
+  setTrackPlayed: (channel, index, played) =>
+    set((state) => {
+      const queue = state[queueKey(channel)]
+      if (index < 0 || index >= queue.tracks.length) return {}
+      const trackId = queue.tracks[index].id
+      return changeEntries(state, channel, (track) =>
+        track.id === trackId ? withPlayed(track, played) : track
+      )
+    }),
+  clearPlayedMarks: (channel) =>
+    set((state) => changeEntries(state, channel, (track) => withPlayed(track, false))),
 
   queueSaved: (channel, name) =>
     set((state) => {
