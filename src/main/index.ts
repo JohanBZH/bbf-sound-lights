@@ -25,6 +25,7 @@ import { readAmbientSettings, writeAmbientSettings } from './ambientSettings'
 import { listVotes, writeVote } from './voteStore'
 import { normalizeSettings, readSettings, writeSettings } from './soundcheckSettings'
 import { MeterService, type NativeMeter } from './meterService'
+import { LightsService } from './lightsService'
 import { AUDIO_EXTENSIONS } from '../shared/audioFormats'
 import { VISUAL_EXTENSIONS } from '../shared/visualFormats'
 import { MEDIA_SCHEME } from '../shared/mediaUrl'
@@ -72,6 +73,17 @@ function targetSettingsPath(): string {
 
 function ambientSettingsPath(): string {
   return join(app.getPath('userData'), 'ambient-settings.json')
+}
+
+function lightsSettingsPath(): string {
+  return join(app.getPath('userData'), 'lights-settings.json')
+}
+
+// Made on first use: the path under userData is only final once the app is ready.
+let lightsService: LightsService | null = null
+function lights(): LightsService {
+  lightsService ??= new LightsService(lightsSettingsPath())
+  return lightsService
 }
 
 // NFR8: the native addon is optional at runtime. A missing or broken binary (not built yet,
@@ -430,6 +442,9 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('voteDisplay:getState', () => voteDisplayState)
+  ipcMain.handle('lights:getSettings', () => lights().getSettings())
+  ipcMain.handle('lights:setSettings', (_event, changes: unknown) => lights().setSettings(changes))
+  ipcMain.handle('lights:getStatus', () => lights().status())
 
   createWindow()
   void startMeterService()
@@ -449,6 +464,7 @@ app.whenReady().then(() => {
 let quitAfterFileWork = false
 app.on('will-quit', (event) => {
   meterService?.dispose()
+  lightsService?.dispose()
   if (quitAfterFileWork || !hasPendingFileWork()) return
   event.preventDefault()
   quitAfterFileWork = true
