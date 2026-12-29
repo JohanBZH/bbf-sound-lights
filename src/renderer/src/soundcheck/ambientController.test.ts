@@ -12,7 +12,8 @@ import {
   resetAmbientController,
   saveAmbientSettings,
   selectAmbient,
-  setAmbientFit
+  setAmbientFit,
+  setAmbientText
 } from './ambientController'
 import { audienceScreenOwner, resetAudienceScreen, showOnAudienceScreen } from './audienceScreen'
 
@@ -195,6 +196,48 @@ describe('the audience screen', () => {
     showOnAudienceScreen('vote', { phase: 'ready', labels: ['Pizza', 'Sushi'] })
     updateVoteDisplay.mockClear()
     await selectAmbient('a')
+    expect(updateVoteDisplay).not.toHaveBeenCalled()
+    expect(audienceScreenOwner()).toBe('vote')
+  })
+})
+
+describe('the text', () => {
+  beforeEach(async () => {
+    await initAmbient()
+  })
+
+  it('is saved tidy, and removed by an empty text', async () => {
+    await setAmbientText('  Entracte  ')
+    expect(settings().text).toBe('Entracte')
+    expect(setAmbientSettings).toHaveBeenLastCalledWith({ ...SETTINGS, text: 'Entracte' })
+
+    await setAmbientText('   ')
+    expect(settings()).toEqual(SETTINGS)
+    expect(setAmbientSettings).toHaveBeenLastCalledWith(SETTINGS)
+  })
+
+  it('saves nothing when the text does not change', async () => {
+    await setAmbientText('Entracte')
+    setAmbientSettings.mockClear()
+    await setAmbientText(' Entracte ')
+    expect(setAmbientSettings).not.toHaveBeenCalled()
+  })
+
+  it('appears on the screen at once when the ambiance has it', async () => {
+    await openAmbientDisplay()
+    await setAmbientText('Entracte')
+    expect(lastScreen()).toEqual({
+      phase: 'ambient',
+      path: '/shows/taverne.png',
+      fit: 'cover',
+      text: 'Entracte'
+    })
+  })
+
+  it('does not take the screen from a vote', async () => {
+    showOnAudienceScreen('vote', { phase: 'ready', labels: ['A', 'B'] })
+    updateVoteDisplay.mockClear()
+    await setAmbientText('Entracte')
     expect(updateVoteDisplay).not.toHaveBeenCalled()
     expect(audienceScreenOwner()).toBe('vote')
   })

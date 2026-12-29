@@ -11,6 +11,15 @@ import { visualKind } from '../visualFormats'
 // is drawn as a thumbnail in the operator's panel.
 export const AMBIENT_MAX_ITEMS = 30
 
+// The text is a title for the hall, in the lettering of a vote's choices: a few words.
+export const AMBIENT_TEXT_MAX = 120
+
+/** A text as it is kept and shown: one line, no space at the ends, never longer than the limit. */
+export function tidyAmbientText(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  return [...raw.replace(/\s+/g, ' ').trim()].slice(0, AMBIENT_TEXT_MAX).join('').trim()
+}
+
 function isFit(value: unknown): value is AmbientFit {
   return value === 'cover' || value === 'contain'
 }
@@ -36,11 +45,14 @@ export function normalizeAmbientSettings(raw: unknown): AmbientSettings {
   }
   const selectedId =
     typeof input.selectedId === 'string' && ids.has(input.selectedId) ? input.selectedId : null
-  return {
+  const settings: AmbientSettings = {
     items,
     selectedId,
     fit: isFit(input.fit) ? input.fit : DEFAULT_AMBIENT_SETTINGS.fit
   }
+  const text = tidyAmbientText(input.text)
+  if (text !== '') settings.text = text
+  return settings
 }
 
 /** The file to show, or null for the stone alone. */
@@ -50,7 +62,14 @@ export function selectedAmbientPath(settings: AmbientSettings): string | null {
 
 /** What the audience screen shows for these settings. */
 export function ambientDisplayState(settings: AmbientSettings): AmbientDisplayState {
-  return { phase: 'ambient', path: selectedAmbientPath(settings), fit: settings.fit }
+  const state: AmbientDisplayState = {
+    phase: 'ambient',
+    path: selectedAmbientPath(settings),
+    fit: settings.fit
+  }
+  const text = tidyAmbientText(settings.text)
+  if (text !== '') state.text = text
+  return state
 }
 
 /**

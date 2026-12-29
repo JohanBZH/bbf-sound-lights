@@ -1,5 +1,10 @@
 import type { Playlist } from '../shared/types/playlist'
-import { normalizePlaylist, setSavedTrackNote } from '../shared/playlistFormat'
+import {
+  clearSavedPlayed,
+  normalizePlaylist,
+  setSavedTrackNote,
+  setSavedTrackPlayed
+} from '../shared/playlistFormat'
 import { createNamedJsonStore } from './namedJsonStore'
 
 // Playlists are JSON files under userData/playlists/. See namedJsonStore.ts for what every
@@ -34,6 +39,28 @@ export function setPlaylistTrackNote(
 ): Promise<void> {
   return store.update(playlistsDir, name, (playlist) => {
     const tracks = setSavedTrackNote(playlist.tracks, trackId, note)
+    return tracks ? { tracks } : null
+  })
+}
+
+// The "played" marks of Playlist A are saved the same way and for the same reason: a tick is
+// a patch on one entry, and never carries the deck's unsaved additions or removals with it.
+
+export function setPlaylistTrackPlayed(
+  playlistsDir: string,
+  name: string,
+  trackId: string,
+  played: boolean
+): Promise<void> {
+  return store.update(playlistsDir, name, (playlist) => {
+    const tracks = setSavedTrackPlayed(playlist.tracks, trackId, played)
+    return tracks ? { tracks } : null
+  })
+}
+
+export function clearPlaylistPlayed(playlistsDir: string, name: string): Promise<void> {
+  return store.update(playlistsDir, name, (playlist) => {
+    const tracks = clearSavedPlayed(playlist.tracks)
     return tracks ? { tracks } : null
   })
 }

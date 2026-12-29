@@ -4,12 +4,14 @@ import { queueHasUnsavedChanges, useAppStore, type PlaylistQueueState } from '..
 import {
   NOTE_SAVE_DELAY_MS,
   checkTrackFiles,
+  clearPlayedMarks,
   deleteSavedPlaylist,
   editTrackNote,
   flushPendingNoteSaves,
   loadPlaylistIntoDeck,
   renameSavedPlaylist,
-  saveQueueAsPlaylist
+  saveQueueAsPlaylist,
+  setTrackPlayed
 } from './playlistController'
 import type { Playlist } from '../../../shared/types/playlist'
 
@@ -30,6 +32,10 @@ const api = {
   setPlaylistTrackNote: vi.fn<(name: string, trackId: string, note: string) => Promise<void>>(() =>
     Promise.resolve()
   ),
+  setPlaylistTrackPlayed: vi.fn<(name: string, trackId: string, played: boolean) => Promise<void>>(
+    () => Promise.resolve()
+  ),
+  clearPlaylistPlayed: vi.fn<(name: string) => Promise<void>>(() => Promise.resolve()),
   findMissingFiles: vi.fn(() => Promise.resolve<string[]>([]))
 }
 
@@ -54,6 +60,8 @@ beforeEach(() => {
   api.renamePlaylist.mockImplementation(() => Promise.resolve())
   api.deletePlaylist.mockImplementation(() => Promise.resolve())
   api.setPlaylistTrackNote.mockImplementation(() => Promise.resolve())
+  api.setPlaylistTrackPlayed.mockImplementation(() => Promise.resolve())
+  api.clearPlaylistPlayed.mockImplementation(() => Promise.resolve())
   api.findMissingFiles.mockImplementation(() => Promise.resolve([]))
   Object.defineProperty(window, 'api', { configurable: true, value: api })
   useAppStore.setState({
@@ -477,5 +485,107 @@ describe('deleteSavedPlaylist', () => {
 
     expect(state().queue1.loadedPlaylistName).toBe('set')
     expect(state().notices[0].message).toBe('Could not delete the playlist "set": EBUSY')
+  })
+})
+
+describe('the "played" marks', () => {
+  const played = (queue: PlaylistQueueState): boolean[] =>
+    queue.tracks.map((track) => track.played === true)
+
+  it('a tick is in the store at once and sent as a patch, with no delay and no full write', () => {
+    state().loadQueueTracks(1, saved.tracks, 'set')
+
+    setTrackPlayed(1, 1, true)
+
+    expect(played(state().queue1)).toEqual([false, true, false])
+    expect(api.setPlaylistTrackPlayed).toHaveBeenCalledExactlyOnceWith('set', 'b', true)
+    expect(api.writePlaylist).not.toHaveBeenCalled()
+    expect(queueHasUnsavedChanges(state().queue1)).toBe(false)
+  })
+
+  it('unticking removes the field, so the track is as if never ticked', () => {
+    state().loadQueueTracks(1, saved.tracks, 'set')
+    setTrackPlayed(1, 0, true)
+
+    setTrackPlayed(1, 0, false)
+
+    expect(state().queue1.tracks[0]).toEqual({ id: 'a', filePath: '/music/alpha.mp3' })
+    expect(api.setPlaylistTrackPlayed).toHaveBeenLastCalledWith('set', 'a', false)
+  })
+
+  it('writes nothing for an ad hoc queue: the mark stays in the deck until Save', async () => {
+    state().loadQueueTracks(1, saved.tracks)
+
+    setTrackPlayed(1, 2, true)
+    expect(api.setPlaylistTrackPlayed).not.toHaveBeenCalled()
+
+    await saveQueueAsPlaylist(1, 'tonight')
+    expect(api.writePlaylist).toHaveBeenCalledWith('tonight', {
+      tracks: [saved.tracks[0], saved.tracks[1], { ...saved.tracks[2], played: true }]
+    })
+  })
+
+  it('a loaded playlist comes back with its marks', async () => {
+    api.readPlaylist.mockImplementation(() =>
+      Promise.resolve({
+        tracks: [{ ...saved.tracks[0], played: true }, saved.tracks[1], saved.tracks[2]]
+      })
+    )
+    await loadPlaylistIntoDeck(1, 'set')
+    expect(played(state().queue1)).toEqual([true, false, false])
+  })
+
+  it('playing, skipping and finishing tracks never ticks anything', () => {
+    state().loadQueueTracks(1, saved.tracks, 'set')
+
+    state().playQueueTrackAt(1, 0)
+    state().queueTrackEnded(1)
+    state().skipQueueTrack(1, 1)
+
+    expect(played(state().queue1)).toEqual([false, false, false])
+    expect(api.setPlaylistTrackPlayed).not.toHaveBeenCalled()
+  })
+
+  it('with the same playlist on both decks, the other copy shows the mark too', () => {
+    state().loadQueueTracks(1, saved.tracks, 'set')
+    state().loadQueueTracks(2, saved.tracks, 'set')
+
+    setTrackPlayed(1, 1, true)
+
+    expect(played(state().queue2)).toEqual([false, true, false])
+    expect(api.setPlaylistTrackPlayed).toHaveBeenCalledTimes(1)
+  })
+
+  it('a track copied to the other deck does not carry the mark', () => {
+    state().loadQueueTracks(1, saved.tracks, 'set')
+    setTrackPlayed(1, 1, true)
+
+    state().copyQueueTrack(1, 'b', 2)
+
+    expect(state().queue2.tracks[0]).toMatchObject({ filePath: '/music/bravo.mp3', note: 'opener' })
+    expect(played(state().queue2)).toEqual([false])
+  })
+
+  it('clearPlayedMarks unticks the whole deck and asks the main process once', () => {
+    state().loadQueueTracks(1, saved.tracks, 'set')
+    setTrackPlayed(1, 0, true)
+    setTrackPlayed(1, 2, true)
+
+    clearPlayedMarks(1)
+
+    expect(played(state().queue1)).toEqual([false, false, false])
+    expect(state().queue1.tracks[1].note).toBe('opener')
+    expect(api.clearPlaylistPlayed).toHaveBeenCalledExactlyOnceWith('set')
+  })
+
+  it('reports a failed save instead of dropping it silently', async () => {
+    api.setPlaylistTrackPlayed.mockImplementation(() => Promise.reject(new Error('disk full')))
+    state().loadQueueTracks(1, saved.tracks, 'set')
+
+    setTrackPlayed(1, 0, true)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(state().notices).toHaveLength(1)
+    expect(state().notices[0].message).toContain('Could not save the played mark')
   })
 })

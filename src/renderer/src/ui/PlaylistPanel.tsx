@@ -4,6 +4,7 @@ import {
   ArrowDownZA,
   ChevronRight,
   CircleAlert,
+  Eraser,
   FolderOpen,
   ListRestart,
   ListX,
@@ -26,7 +27,11 @@ import {
   type QueueSortOrder
 } from '../store/appStore'
 import { seek } from '../audio/trackPlayer'
-import { saveQueueAsPlaylist } from '../playlist/playlistController'
+import {
+  clearPlayedMarks,
+  saveQueueAsPlaylist,
+  setTrackPlayed
+} from '../playlist/playlistController'
 import { reportError } from '../lib/reportError'
 import {
   dragKinds,
@@ -159,6 +164,11 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
   const cycleRepeatMode = useAppStore((state) => state.cycleRepeatMode)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
+  // Playlist A carries the show: each track has a box, ticked by hand once it has been
+  // played, so that the list says where the evening stands. Playlist B has none.
+  const showPlayed = channel === 1
+  const playedCount = queue.tracks.filter((track) => track.played === true).length
+  const [clearPlayedConfirmOpen, setClearPlayedConfirmOpen] = useState(false)
   const [overwriteName, setOverwriteName] = useState<string | null>(null)
   // The gap a hovering drag would drop into (an index, `tracks.length` being the end), or
   // null while nothing acceptable is over this deck.
@@ -355,6 +365,21 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
             )}
           </span>
           <div className="flex items-center gap-2">
+            {showPlayed && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className={accentOutlineClass}
+                aria-label="Clear all played marks"
+                title="Clear all played marks"
+                data-testid="queue-clear-played"
+                disabled={playedCount === 0}
+                onClick={() => setClearPlayedConfirmOpen(true)}
+              >
+                <Eraser />
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -397,6 +422,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                 const isPlaying = queue.playingIndex === index
                 const isUpNext = !isPlaying && index === upNextIndex
                 const error = trackErrors[track.filePath]
+                const played = showPlayed && track.played === true
                 // The gap above this row, or for the last row also the one after it.
                 const dropLine =
                   dropAt === index
@@ -413,6 +439,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                     data-testid={`queue-track-row-${index}`}
                     data-focused={isFocused}
                     data-playing={isPlaying}
+                    data-played={played}
                     data-drop-line={dropLine}
                     tabIndex={0}
                     draggable
@@ -469,7 +496,27 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                       dropLine === 'below' && dropFeedback.lineBelow
                     )}
                   >
-                    <td className="px-2 py-1.5">
+                    {showPlayed && (
+                      <td className="w-5 py-1.5 pl-2 pr-0">
+                        {/* Nothing here may reach the row: a click would move the focus, a
+                            double click would start the track, and the space bar, which
+                            ticks a box, is also the row's play and stop. */}
+                        <input
+                          type="checkbox"
+                          checked={played}
+                          aria-label={`Played: ${trackName(track.filePath)}`}
+                          title="Played"
+                          data-testid={`queue-track-row-${index}-played`}
+                          className="block size-3.5 cursor-pointer accent-primary"
+                          onChange={(event) => setTrackPlayed(channel, index, event.target.checked)}
+                          onClick={(event) => event.stopPropagation()}
+                          onDoubleClick={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => event.stopPropagation()}
+                          onFocus={(event) => event.stopPropagation()}
+                        />
+                      </td>
+                    )}
+                    <td className={cn('px-2 py-1.5', played && 'opacity-40')}>
                       {isUpNext && (
                         <ChevronRight
                           className={cn('mr-1 inline size-3.5', accentTextClass)}
@@ -489,7 +536,7 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
                         {trackName(track.filePath)}
                       </span>
                     </td>
-                    <td className="px-2 py-1.5 text-text-muted">
+                    <td className={cn('px-2 py-1.5 text-text-muted', played && 'opacity-40')}>
                       {formatDuration(trackDurations[track.filePath])}
                     </td>
                     <td className="w-4 px-2 py-1.5 text-text-muted">
@@ -586,6 +633,21 @@ export default function PlaylistPanel({ channel }: PlaylistPanelProps): React.JS
           onConfirm={() => {
             loadQueueTracks(channel, [])
             setClearConfirmOpen(false)
+          }}
+        />
+        <ConfirmDialog
+          open={clearPlayedConfirmOpen}
+          onOpenChange={setClearPlayedConfirmOpen}
+          title={
+            playedCount === 1
+              ? 'Clear the played mark of 1 track?'
+              : `Clear the played marks of ${playedCount} tracks?`
+          }
+          confirmLabel="Clear marks"
+          destructive
+          onConfirm={() => {
+            clearPlayedMarks(channel)
+            setClearPlayedConfirmOpen(false)
           }}
         />
         <ConfirmDialog

@@ -8,7 +8,9 @@ import {
   listPlaylists,
   deletePlaylist,
   renamePlaylist,
-  setPlaylistTrackNote
+  setPlaylistTrackNote,
+  setPlaylistTrackPlayed,
+  clearPlaylistPlayed
 } from './playlistStore'
 import type { Playlist } from '../shared/types/playlist'
 
@@ -292,5 +294,69 @@ describe('playlistStore note patch', () => {
       // Nothing but the two notes changed: same tracks, same order.
       expect(tracks.map((track) => track.id).join('')).toBe('abcd')
     }
+  })
+})
+
+describe('playlistStore played marks', () => {
+  it('setPlaylistTrackPlayed ticks one entry and nothing else, then unticks it', async () => {
+    const dir = await makeTempPlaylistsDir()
+    await writePlaylist(dir, 'set', withIds)
+
+    await setPlaylistTrackPlayed(dir, 'set', 'b', true)
+    expect((await readPlaylist(dir, 'set'))!.tracks).toEqual([
+      { id: 'a', filePath: '/music/a.mp3' },
+      { id: 'b', filePath: '/music/b.mp3', played: true },
+      { id: 'c', filePath: '/music/c.mp3' },
+      { id: 'd', filePath: '/music/d.mp3' }
+    ])
+
+    await setPlaylistTrackPlayed(dir, 'set', 'b', false)
+    expect(await readPlaylist(dir, 'set')).toEqual(withIds)
+  })
+
+  it('a tick and a note sent together both land, whatever the order', async () => {
+    const dir = await makeTempPlaylistsDir()
+    await writePlaylist(dir, 'set', withIds)
+
+    await Promise.all([
+      setPlaylistTrackPlayed(dir, 'set', 'a', true),
+      setPlaylistTrackNote(dir, 'set', 'a', 'opener'),
+      setPlaylistTrackPlayed(dir, 'set', 'c', true)
+    ])
+
+    expect((await readPlaylist(dir, 'set'))!.tracks).toEqual([
+      { id: 'a', filePath: '/music/a.mp3', note: 'opener', played: true },
+      { id: 'b', filePath: '/music/b.mp3' },
+      { id: 'c', filePath: '/music/c.mp3', played: true },
+      { id: 'd', filePath: '/music/d.mp3' }
+    ])
+  })
+
+  it('clearPlaylistPlayed unticks everything and keeps the notes', async () => {
+    const dir = await makeTempPlaylistsDir()
+    await writePlaylist(dir, 'set', withIds)
+    await setPlaylistTrackNote(dir, 'set', 'a', 'opener')
+    await setPlaylistTrackPlayed(dir, 'set', 'a', true)
+    await setPlaylistTrackPlayed(dir, 'set', 'd', true)
+
+    await clearPlaylistPlayed(dir, 'set')
+
+    expect((await readPlaylist(dir, 'set'))!.tracks).toEqual([
+      { id: 'a', filePath: '/music/a.mp3', note: 'opener' },
+      { id: 'b', filePath: '/music/b.mp3' },
+      { id: 'c', filePath: '/music/c.mp3' },
+      { id: 'd', filePath: '/music/d.mp3' }
+    ])
+  })
+
+  it('never creates a playlist that is not saved, and ignores an entry that is not in it', async () => {
+    const dir = await makeTempPlaylistsDir()
+    await setPlaylistTrackPlayed(dir, 'deleted', 'a', true)
+    await clearPlaylistPlayed(dir, 'deleted')
+    expect(await listPlaylists(dir)).toEqual([])
+
+    await writePlaylist(dir, 'set', withIds)
+    await setPlaylistTrackPlayed(dir, 'set', 'added-not-saved', true)
+    expect(await readPlaylist(dir, 'set')).toEqual(withIds)
   })
 })

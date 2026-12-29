@@ -33,6 +33,9 @@ export interface AppApi {
   // The one automatic edit, applied to the saved file as a patch. It changes that note and
   // nothing else, and does nothing if the playlist (or the track) is no longer saved.
   setPlaylistTrackNote(name: string, trackId: string, note: string): Promise<void>
+  // The "played" marks of a show, saved the same way: one tick, or all of them cleared.
+  setPlaylistTrackPlayed(name: string, trackId: string, played: boolean): Promise<void>
+  clearPlaylistPlayed(name: string): Promise<void>
   getPathForFile(file: File): string
   listVotes(): Promise<Vote[]>
   writeVote(vote: Vote): Promise<void>
@@ -59,6 +62,10 @@ export interface AppApi {
   // it only showed votes).
   openVoteDisplay(): Promise<void>
   closeVoteDisplay(): Promise<void>
+  // Whether the audience window exists, for the operator window: asked once, then told at
+  // each opening and closing (the window can also be closed from its own title bar).
+  isVoteDisplayOpen(): Promise<boolean>
+  onVoteDisplayOpen(listener: (open: boolean) => void): () => void
   toggleVoteDisplayFrameless(): Promise<void>
   updateVoteDisplay(state: AudienceDisplayState): Promise<void>
   getVoteDisplayState(): Promise<AudienceDisplayState>

@@ -19,6 +19,8 @@ export interface AmbientSettings {
   // The background to show. null: the stone alone.
   selectedId: string | null
   fit: AmbientFit
+  // A line shown in the middle of the screen, over the background. Absent: no text.
+  text?: string
 }
 
 export const DEFAULT_AMBIENT_SETTINGS: AmbientSettings = {
@@ -32,4 +34,6 @@ export interface AmbientDisplayState {
   phase: 'ambient'
   path: string | null
   fit: AmbientFit
+  // Absent: the background alone.
+  text?: string
 }

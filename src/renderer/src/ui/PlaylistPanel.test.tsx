@@ -25,6 +25,8 @@ let writePlaylist: ReturnType<typeof vi.fn>
 let listPlaylists: ReturnType<typeof vi.fn>
 let getPathForFile: ReturnType<typeof vi.fn>
 let setPlaylistTrackNote: ReturnType<typeof vi.fn>
+let setPlaylistTrackPlayed: ReturnType<typeof vi.fn>
+let clearPlaylistPlayed: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   writePlaylist = vi.fn(() => Promise.resolve())
@@ -33,6 +35,8 @@ beforeEach(() => {
   seekMock.mockClear()
 
   setPlaylistTrackNote = vi.fn(() => Promise.resolve())
+  setPlaylistTrackPlayed = vi.fn(() => Promise.resolve())
+  clearPlaylistPlayed = vi.fn(() => Promise.resolve())
 
   Object.defineProperty(window, 'api', {
     configurable: true,
@@ -40,7 +44,9 @@ beforeEach(() => {
       writePlaylist,
       listPlaylists,
       getPathForFile,
-      setPlaylistTrackNote
+      setPlaylistTrackNote,
+      setPlaylistTrackPlayed,
+      clearPlaylistPlayed
     }
   })
 
@@ -1065,5 +1071,104 @@ describe('PlaylistPanel rendering cost', () => {
     })
 
     expect(vi.mocked(trackName).mock.calls.length).toBeGreaterThan(rowRenders)
+  })
+})
+
+describe('PlaylistPanel played marks', () => {
+  const box = (index: number): HTMLInputElement =>
+    screen.getByTestId(`queue-track-row-${index}-played`) as HTMLInputElement
+  const bind = (): void =>
+    act(() => {
+      useAppStore.setState((state) => ({
+        queue1: { ...state.queue1, loadedPlaylistName: 'show', savedTrackIds: ['k', 's'] }
+      }))
+    })
+
+  it('Playlist A has a box per track and a clear button; Playlist B has neither', () => {
+    useAppStore.setState((state) => ({ queue2: { ...state.queue2, tracks: state.queue1.tracks } }))
+    const { unmount } = render(<PlaylistPanel channel={1} />)
+    expect(box(0)).not.toBeChecked()
+    expect(box(1)).not.toBeChecked()
+    expect(screen.getByTestId('queue-clear-played')).toBeDisabled()
+    unmount()
+
+    render(<PlaylistPanel channel={2} />)
+    expect(screen.getByTestId('queue-track-row-0')).toBeInTheDocument()
+    expect(screen.queryByTestId('queue-track-row-0-played')).toBeNull()
+    expect(screen.queryByTestId('queue-clear-played')).toBeNull()
+  })
+
+  it('ticking a box marks the row, greys it and saves that one mark', async () => {
+    bind()
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.click(box(1))
+
+    expect(box(1)).toBeChecked()
+    expect(screen.getByTestId('queue-track-row-1')).toHaveAttribute('data-played', 'true')
+    expect(screen.getByText('snare').closest('td')).toHaveClass('opacity-40')
+    expect(screen.getByText('kick').closest('td')).not.toHaveClass('opacity-40')
+    expect(setPlaylistTrackPlayed).toHaveBeenCalledExactlyOnceWith('show', 's', true)
+    expect(writePlaylist).not.toHaveBeenCalled()
+    expect(screen.queryByText(/unsaved changes/i)).toBeNull()
+
+    await user.click(box(1))
+    expect(box(1)).not.toBeChecked()
+    expect(setPlaylistTrackPlayed).toHaveBeenLastCalledWith('show', 's', false)
+  })
+
+  it('the box is not the row: ticking does not move the focus, start or stop anything', async () => {
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+
+    await user.dblClick(box(1))
+    box(0).focus()
+    await user.keyboard(' ')
+    await user.keyboard('{Enter}')
+    await user.keyboard('{Delete}')
+
+    const queue = useAppStore.getState().queue1
+    expect(queue.focusIndex).toBeNull()
+    expect(queue.playingIndex).toBeNull()
+    expect(queue.playing).toBe(false)
+    expect(queue.tracks).toHaveLength(2)
+    // The space bar is the keyboard's way to tick a box, and it did only that.
+    expect(box(0)).toBeChecked()
+  })
+
+  it('playing a track to its end ticks nothing: only a hand does', () => {
+    bind()
+    render(<PlaylistPanel channel={1} />)
+
+    act(() => {
+      useAppStore.getState().playQueueTrackAt(1, 0)
+      useAppStore.getState().queueTrackEnded(1)
+    })
+
+    expect(box(0)).not.toBeChecked()
+    expect(box(1)).not.toBeChecked()
+    expect(setPlaylistTrackPlayed).not.toHaveBeenCalled()
+  })
+
+  it('the clear button asks first, then unticks every track', async () => {
+    bind()
+    const user = userEvent.setup()
+    render(<PlaylistPanel channel={1} />)
+    await user.click(box(0))
+    await user.click(box(1))
+
+    await user.click(screen.getByRole('button', { name: 'Clear all played marks' }))
+    expect(await screen.findByText('Clear the played marks of 2 tracks?')).toBeInTheDocument()
+    expect(box(0)).toBeChecked()
+    expect(clearPlaylistPlayed).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Clear marks' }))
+
+    expect(box(0)).not.toBeChecked()
+    expect(box(1)).not.toBeChecked()
+    expect(clearPlaylistPlayed).toHaveBeenCalledExactlyOnceWith('show')
+    expect(useAppStore.getState().queue1.tracks).toHaveLength(2)
+    expect(screen.getByTestId('queue-clear-played')).toBeDisabled()
   })
 })

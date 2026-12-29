@@ -6,7 +6,8 @@ import {
   addAmbientFiles,
   ambientDisplayState,
   normalizeAmbientSettings,
-  removeAmbientItem
+  removeAmbientItem,
+  tidyAmbientText
 } from '../../../shared/ambient/ambient'
 import { audienceScreenOwner, openAudienceScreen, showOnAudienceScreen } from './audienceScreen'
 
@@ -75,6 +76,16 @@ export function removeAmbient(id: string): Promise<void> {
 
 export function setAmbientFit(fit: AmbientFit): Promise<void> {
   return saveAmbientSettings({ ...current(), fit })
+}
+
+/** Sets the line shown in the middle of the screen. An empty text removes it. */
+export function setAmbientText(text: string): Promise<void> {
+  const tidy = tidyAmbientText(text)
+  if (tidy === (current().text ?? '')) return Promise.resolve()
+  const next: AmbientSettings = { ...current() }
+  if (tidy === '') delete next.text
+  else next.text = tidy
+  return saveAmbientSettings(next)
 }
 
 /** Opens the audience window (or brings it back) on the selected background. */

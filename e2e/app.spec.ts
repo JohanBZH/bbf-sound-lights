@@ -454,6 +454,36 @@ test('a note typed on a track of a bound queue reaches the saved playlist by its
     .toBe('play after the speech')
 })
 
+test('a played mark ticked by hand on Playlist A reaches the saved playlist by itself', async () => {
+  const deckA = page.getByTestId('queue-drop-zone').first()
+  const deckB = page.getByTestId('queue-drop-zone').nth(1)
+  const savedMarks = (): Promise<boolean[] | undefined> =>
+    page
+      .evaluate((name) => window.api.readPlaylist(name), PLAYLIST)
+      .then((playlist) => playlist?.tracks.map((track) => track.played === true))
+
+  // Only Playlist A follows the show: Playlist B has no box.
+  await expect(deckA.getByRole('checkbox')).toHaveCount(2)
+  await expect(deckB.getByRole('checkbox')).toHaveCount(0)
+
+  // No Save: the tick is written at once, and the row is greyed.
+  const box = deckA.getByTestId('queue-track-row-1-played')
+  await box.check()
+  await expect(deckA.getByTestId('queue-track-row-1')).toHaveAttribute('data-played', 'true')
+  await expect.poll(savedMarks).toEqual([false, true])
+  // Ticking is not selecting: the notes still belong to the track focused before.
+  await expect(deckA.getByTestId('queue-track-row-0')).toHaveAttribute('data-focused', 'true')
+  await expect(deckA.getByTestId('queue-bound-playlist')).not.toContainText('unsaved changes')
+  await shot('playlist-played-mark')
+
+  // A new show: every mark goes at once, after a confirmation, and the note stays.
+  await deckA.getByRole('button', { name: 'Clear all played marks' }).click()
+  await page.getByRole('button', { name: 'Clear marks' }).click()
+  await expect(box).not.toBeChecked()
+  await expect.poll(savedMarks).toEqual([false, false])
+  expect((await savedTracks(PLAYLIST))?.[0].note).toBe('play after the speech')
+})
+
 test('a track moved by hand changes the deck only: the saved playlist keeps its order', async () => {
   const deckA = page.getByTestId('queue-drop-zone').first()
   const packageJson = join(__dirname, '..', 'package.json')
@@ -776,6 +806,80 @@ test('a file that does not exist is flagged in the list and reported when played
   expect(pageErrors()).toEqual([])
 })
 
+// --- The audience screen's switch, in the header -------------------------------------------------
+
+test('the header button opens the audience screen on the ambiance, with its text, and closes it', async () => {
+  const toggle = page.getByTestId('audience-screen-toggle')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+  // Nothing is in progress (no vote, no target attempt): the screen opens on the ambiance.
+  const [display] = await Promise.all([app.waitForEvent('window'), toggle.click()])
+  await display.waitForLoadState('domcontentloaded')
+  const screen = display.getByTestId('vote-display')
+  await expect(screen).toHaveAttribute('data-phase', 'ambient')
+  // The main process told the operator window that the screen is there.
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+
+  // A text typed in the Ambiance tab is a draft until it is validated.
+  await page.getByRole('tab', { name: 'Ambiance' }).click()
+  const field = page.getByTestId('ambient-text')
+  await field.fill('Bienvenue à la taverne')
+  await display.waitForTimeout(300)
+  await expect(display.getByTestId('ambient-display-text')).toHaveCount(0)
+  await field.press('Enter')
+  const text = display.getByTestId('ambient-display-text')
+  await expect(text).toHaveText('Bienvenue à la taverne')
+  await expect
+    .poll(() => page.evaluate(() => window.api.getAmbientSettings()))
+    .toMatchObject({ text: 'Bienvenue à la taverne' })
+  // The text fades in: a screenshot taken at once would show it half there.
+  await display.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished)
+    )
+  )
+  await shot('ambiance-texte', display)
+
+  // Same lettering and same size as the main line of a vote, measured in the same window.
+  const lettering = (testId: string): Promise<Record<string, string>> =>
+    display.getByTestId(testId).evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { family: style.fontFamily, size: style.fontSize, weight: style.fontWeight }
+    })
+  const ambientLettering = await lettering('ambient-display-text')
+  await page.evaluate(() => window.api.updateVoteDisplay({ phase: 'ready', labels: ['A', 'B'] }))
+  await expect(screen).toHaveAttribute('data-phase', 'ready')
+  expect(await lettering('vote-display-title')).toEqual(ambientLettering)
+
+  // Removing the text brings the ambiance back on screen, without it.
+  await page.getByTestId('ambient-text-clear').click()
+  await expect(screen).toHaveAttribute('data-phase', 'ambient')
+  await expect(display.getByTestId('ambient-display-text')).toHaveCount(0)
+  await expect(field).toHaveValue('')
+
+  // The same button closes the screen.
+  await Promise.all([display.waitForEvent('close'), toggle.click()])
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  expect(app.windows()).toHaveLength(1)
+
+  // Closed from the audience window itself (Escape): the button follows.
+  const [again] = await Promise.all([app.waitForEvent('window'), toggle.click()])
+  await again.waitForLoadState('domcontentloaded')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await again.getByTestId('vote-display').waitFor()
+  await Promise.all([
+    again.waitForEvent('close'),
+    // The window goes on the key going down: the key coming up has no window left to reach,
+    // which Playwright reports as an error of the key press. The closing is what is checked.
+    again.keyboard.press('Escape').catch(() => {})
+  ])
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  expect(pageErrors()).toEqual([])
+})
+
 // --- Soundcheck: needs a real audio input device -------------------------------------------------
 
 test('soundcheck: the native meter runs and a take round-trips through IPC', async () => {
@@ -785,7 +889,7 @@ test('soundcheck: the native meter runs and a take round-trips through IPC', asy
   await expect(page.getByTestId('live-level-score')).toHaveText(/^\d+$/, { timeout: 10_000 })
 
   // A take stopped before 2 s exercises start/stop end to end without writing a vote file.
-  await page.getByRole('tab', { name: 'Vote' }).click()
+  await page.getByRole('tab', { name: 'Applaudimètre' }).click()
   await page.getByRole('button', { name: /new vote/i }).click()
   await page.getByTestId('vote-start').click()
   await expect(page.getByTestId('live-level-take')).toHaveText('T1', { timeout: 2000 })
@@ -811,12 +915,12 @@ test('soundcheck: Chromium labels the meter device the same way (mic-to-channel-
 // --- The audience screen: a second window, in French, about a choice -----------------------------
 
 test('the audience screen announces, listens, and names the choice or says it is shared', async () => {
-  await page.getByRole('tab', { name: 'Vote' }).click()
+  await page.getByRole('tab', { name: 'Applaudimètre' }).click()
   // The button that opens the screen only exists once there is a vote.
   await page.getByRole('button', { name: /new vote/i }).click()
   const [display] = await Promise.all([
     app.waitForEvent('window'),
-    page.getByRole('button', { name: /start screen/i }).click()
+    page.getByRole('button', { name: /show on screen/i }).click()
   ])
   await display.waitForLoadState('domcontentloaded')
   const screen = display.getByTestId('vote-display')
@@ -969,7 +1073,7 @@ test('Cible: the audience screen shows the gauge, the target and the verdict', a
   await page.getByRole('tab', { name: 'Cible' }).click()
   const [display] = await Promise.all([
     app.waitForEvent('window'),
-    page.getByRole('button', { name: /start screen/i }).click()
+    page.getByRole('button', { name: /show on screen/i }).click()
   ])
   await display.waitForLoadState('domcontentloaded')
   const screen = display.getByTestId('vote-display')
@@ -1272,7 +1376,7 @@ test('Ambiance: a picture and a looping video fill the audience screen', async (
 
   // The target takes the screen, then the ambiance takes it back, in the same window.
   await page.getByRole('tab', { name: 'Cible' }).click()
-  await page.getByRole('button', { name: /start screen/i }).click()
+  await page.getByRole('button', { name: /show on screen/i }).click()
   await expect(screen).toHaveAttribute('data-phase', 'target-ready')
   // Picking a background meanwhile prepares the next ambiance and leaves the screen alone.
   await page.getByRole('tab', { name: 'Ambiance' }).click()

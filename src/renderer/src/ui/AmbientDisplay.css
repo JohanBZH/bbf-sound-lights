@@ -4,11 +4,32 @@
 .ambient-screen {
   position: absolute;
   inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The text uses the class of a vote's main line (vote-display__title) for its lettering and
+   its size. Over a picture the stone's soft shadow is not enough: a wider, darker one keeps
+   the words readable on a bright background. */
+.ambient-screen__text {
+  position: relative;
+  max-width: 100%;
+  padding: 0 6vw;
+  text-shadow:
+    0 0.04em 0 rgba(0, 0, 0, 0.8),
+    0 0 0.35em rgba(0, 0, 0, 0.85),
+    0 0 1em rgba(0, 0, 0, 0.7);
+  animation: vote-display-appear 700ms ease-out both;
+  /* The window toggles full screen on a double click: the click must reach it. */
+  pointer-events: none;
 }
 
 /* Hidden until it has a first image to show, then faded in: the same slow fade as every
    change of screen, and never a picture appearing line by line. */
 .ambient-screen__media {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -33,5 +54,9 @@
 @media (prefers-reduced-motion: reduce) {
   .ambient-screen__media {
     transition: none;
+  }
+
+  .ambient-screen__text {
+    animation: none;
   }
 }

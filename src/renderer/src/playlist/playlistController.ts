@@ -95,6 +95,33 @@ function dropPendingNoteSaves(playlistName: string): void {
 
 const MISSING_FILE = 'File not found'
 
+// --- "Played" marks ---------------------------------------------------------------------------
+
+// Playlist A's ticks: which tracks have been played tonight. Only a hand ever sets one. They
+// are saved like notes, as a patch on the saved playlist, but at once: a tick is one click,
+// with nothing to wait for. In an ad hoc queue they live in the deck until Save.
+
+export function setTrackPlayed(channel: Channel, index: number, played: boolean): void {
+  const queue = queueOf(channel)
+  const track = queue.tracks[index]
+  if (track === undefined) return
+  useAppStore.getState().setTrackPlayed(channel, index, played)
+  if (queue.loadedPlaylistName === null) return
+  void window.api
+    .setPlaylistTrackPlayed(queue.loadedPlaylistName, track.id, played)
+    .catch((error: unknown) => reportError('Could not save the played mark', error))
+}
+
+/** Unticks every track of the deck, for a new show. */
+export function clearPlayedMarks(channel: Channel): void {
+  const { loadedPlaylistName } = queueOf(channel)
+  useAppStore.getState().clearPlayedMarks(channel)
+  if (loadedPlaylistName === null) return
+  void window.api
+    .clearPlaylistPlayed(loadedPlaylistName)
+    .catch((error: unknown) => reportError('Could not clear the played marks', error))
+}
+
 /**
  * Asks which of these files cannot be read and flags them in the store, so a missing track is
  * visible in the list before its turn comes. A convenience: if the check itself fails, the

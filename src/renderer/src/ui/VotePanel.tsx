@@ -143,7 +143,7 @@ export default function VotePanel(): React.JSX.Element {
         {vote && (
           <Button type="button" size="sm" variant="secondary" onClick={handleOpenDisplay}>
             <Monitor />
-            Start screen
+            Show on screen
           </Button>
         )}
       </div>

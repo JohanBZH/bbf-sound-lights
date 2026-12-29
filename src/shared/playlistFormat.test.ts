@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { normalizePlaylist, setSavedTrackNote } from './playlistFormat'
+import {
+  clearSavedPlayed,
+  normalizePlaylist,
+  setSavedTrackNote,
+  setSavedTrackPlayed
+} from './playlistFormat'
 
 describe('normalizePlaylist', () => {
   it('gives every entry an id and reports that the file should be written back', () => {
@@ -86,5 +91,60 @@ describe('setSavedTrackNote', () => {
     expect(setSavedTrackNote(saved, 'unsaved-track', 'x')).toBeNull()
     expect(setSavedTrackNote(saved, 'a', '')).toBeNull()
     expect(setSavedTrackNote([{ id: 'a', filePath: '/a.mp3', note: 'n' }], 'a', 'n')).toBeNull()
+  })
+})
+
+describe('the "played" mark', () => {
+  it('is kept by normalizePlaylist only when it is exactly true', () => {
+    const { playlist } = normalizePlaylist({
+      tracks: [
+        { id: 'a', filePath: '/a.mp3', played: true },
+        { id: 'b', filePath: '/b.mp3', played: false },
+        { id: 'c', filePath: '/c.mp3', played: 'yes' },
+        { id: 'd', filePath: '/d.mp3' }
+      ]
+    })
+    expect(playlist.tracks).toEqual([
+      { id: 'a', filePath: '/a.mp3', played: true },
+      { id: 'b', filePath: '/b.mp3' },
+      { id: 'c', filePath: '/c.mp3' },
+      { id: 'd', filePath: '/d.mp3' }
+    ])
+  })
+
+  it('setSavedTrackPlayed ticks the addressed entry only, and keeps its note', () => {
+    const withNote = [saved[0], { id: 'b', filePath: '/b.mp3', note: 'opener' }, saved[2]]
+    expect(setSavedTrackPlayed(withNote, 'b', true)).toEqual([
+      saved[0],
+      { id: 'b', filePath: '/b.mp3', note: 'opener', played: true },
+      saved[2]
+    ])
+  })
+
+  it('setSavedTrackPlayed unticks by removing the field', () => {
+    const ticked = [{ id: 'a', filePath: '/a.mp3', played: true }]
+    expect(setSavedTrackPlayed(ticked, 'a', false)).toEqual([{ id: 'a', filePath: '/a.mp3' }])
+  })
+
+  it('setSavedTrackPlayed returns null when the entry is not saved or nothing changes', () => {
+    expect(setSavedTrackPlayed(saved, 'unsaved-track', true)).toBeNull()
+    expect(setSavedTrackPlayed(saved, 'a', false)).toBeNull()
+    expect(
+      setSavedTrackPlayed([{ id: 'a', filePath: '/a.mp3', played: true }], 'a', true)
+    ).toBeNull()
+  })
+
+  it('clearSavedPlayed unticks every entry and touches nothing else', () => {
+    const ticked = [
+      { id: 'a', filePath: '/a.mp3', played: true },
+      { id: 'b', filePath: '/b.mp3', note: 'opener', played: true },
+      { id: 'c', filePath: '/c.mp3' }
+    ]
+    expect(clearSavedPlayed(ticked)).toEqual([
+      { id: 'a', filePath: '/a.mp3' },
+      { id: 'b', filePath: '/b.mp3', note: 'opener' },
+      { id: 'c', filePath: '/c.mp3' }
+    ])
+    expect(clearSavedPlayed(saved)).toBeNull()
   })
 })

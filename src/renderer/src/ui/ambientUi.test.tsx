@@ -117,7 +117,7 @@ describe('AmbientPanel', () => {
   it('opens the audience screen on the selection', async () => {
     const user = userEvent.setup()
     render(<AmbientPanel />)
-    await user.click(screen.getByRole('button', { name: /start screen/i }))
+    await user.click(screen.getByRole('button', { name: /show on screen/i }))
     await waitFor(() => expect(api.openVoteDisplay).toHaveBeenCalled())
     expect(api.updateVoteDisplay).toHaveBeenCalledWith({
       phase: 'ambient',
@@ -131,8 +131,72 @@ describe('AmbientPanel', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const user = userEvent.setup()
     render(<AmbientPanel />)
-    await user.click(screen.getByRole('button', { name: /start screen/i }))
+    await user.click(screen.getByRole('button', { name: /show on screen/i }))
     await waitFor(() => expect(useAppStore.getState().notices).toHaveLength(1))
+  })
+})
+
+describe('AmbientPanel text', () => {
+  const field = (): HTMLInputElement => screen.getByTestId('ambient-text') as HTMLInputElement
+
+  it('typing is a draft: nothing is saved or shown until it is validated', async () => {
+    const user = userEvent.setup()
+    render(<AmbientPanel />)
+    expect(screen.getByTestId('ambient-text-apply')).toBeDisabled()
+
+    await user.type(field(), 'Entracte')
+
+    expect(api.setAmbientSettings).not.toHaveBeenCalled()
+    expect(api.updateVoteDisplay).not.toHaveBeenCalled()
+    expect(screen.getByTestId('ambient-text-apply')).toBeEnabled()
+  })
+
+  it('Enter saves the text, and shows it when the ambiance has the screen', async () => {
+    const user = userEvent.setup()
+    render(<AmbientPanel />)
+    await user.click(screen.getByRole('button', { name: /show on screen/i }))
+
+    await user.type(field(), ' Entracte {Enter}')
+
+    await waitFor(() => expect(settings().text).toBe('Entracte'))
+    expect(api.updateVoteDisplay).toHaveBeenLastCalledWith({
+      phase: 'ambient',
+      path: PICTURE,
+      fit: 'cover',
+      text: 'Entracte'
+    })
+    expect(field()).toHaveValue('Entracte')
+    expect(screen.getByTestId('ambient-text-apply')).toBeDisabled()
+  })
+
+  it('Escape gives the draft up and brings back the text in place', async () => {
+    act(() => {
+      useAppStore.setState({ ambient: { settings: { ...SETTINGS, text: 'Bienvenue' } } })
+    })
+    const user = userEvent.setup()
+    render(<AmbientPanel />)
+    expect(field()).toHaveValue('Bienvenue')
+
+    await user.type(field(), ' à tous')
+    expect(field()).toHaveValue('Bienvenue à tous')
+    await user.keyboard('{Escape}')
+
+    expect(field()).toHaveValue('Bienvenue')
+    expect(api.setAmbientSettings).not.toHaveBeenCalled()
+  })
+
+  it('the remove button takes the text off', async () => {
+    act(() => {
+      useAppStore.setState({ ambient: { settings: { ...SETTINGS, text: 'Bienvenue' } } })
+    })
+    const user = userEvent.setup()
+    render(<AmbientPanel />)
+
+    await user.click(screen.getByRole('button', { name: 'Remove the text' }))
+
+    await waitFor(() => expect(settings()).toEqual(SETTINGS))
+    expect(field()).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Remove the text' })).toBeDisabled()
   })
 })
 
@@ -191,5 +255,27 @@ describe('AmbientScreen', () => {
   it('shows the stone for a file that is neither a picture nor a video', () => {
     render(<AmbientScreen state={{ phase: 'ambient', path: '/shows/notes.txt', fit: 'cover' }} />)
     expect(root()).toHaveAttribute('data-shown', 'none')
+  })
+
+  it('shows the text in the lettering of a vote, over the background or the stone', () => {
+    const { unmount } = render(
+      <AmbientScreen state={{ phase: 'ambient', path: PICTURE, fit: 'cover', text: 'Entracte' }} />
+    )
+    const text = screen.getByTestId('ambient-display-text')
+    expect(text).toHaveTextContent('Entracte')
+    expect(text).toHaveClass('vote-display__title')
+    expect(media()).toBeInTheDocument()
+    unmount()
+
+    render(
+      <AmbientScreen state={{ phase: 'ambient', path: null, fit: 'cover', text: 'Entracte' }} />
+    )
+    expect(screen.getByTestId('ambient-display-text')).toHaveTextContent('Entracte')
+    expect(root()).toHaveAttribute('data-shown', 'none')
+  })
+
+  it('shows no text element when there is no text', () => {
+    render(<AmbientScreen state={{ phase: 'ambient', path: PICTURE, fit: 'cover' }} />)
+    expect(screen.queryByTestId('ambient-display-text')).toBeNull()
   })
 })

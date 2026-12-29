@@ -57,12 +57,12 @@ beforeEach(() => {
 })
 
 describe('VotePanel', () => {
-  it('creates a vote without opening the screen, then opens it from Start screen', async () => {
+  it('creates a vote without opening the screen, then shows it from Show on screen', async () => {
     const user = userEvent.setup()
     render(<VotePanel />)
     expect(screen.getByLabelText('Vote 1 label')).toHaveValue('1')
     expect(screen.getByLabelText('Vote 2 label')).toHaveValue('2')
-    expect(screen.queryByRole('button', { name: /start screen/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /show on screen/i })).not.toBeInTheDocument()
 
     const input = screen.getByLabelText('Number of takes')
     await user.clear(input)
@@ -73,8 +73,8 @@ describe('VotePanel', () => {
     expect(screen.getByTestId('vote-start')).toHaveTextContent('Start take 1')
     expect(api.openVoteDisplay).not.toHaveBeenCalled()
 
-    const startScreen = screen.getByRole('button', { name: /start screen/i })
-    await user.click(startScreen)
+    const showOnScreen = screen.getByRole('button', { name: /show on screen/i })
+    await user.click(showOnScreen)
     await waitFor(() => expect(api.openVoteDisplay).toHaveBeenCalled())
   })
 
@@ -205,7 +205,7 @@ describe('NotesVotePanel', () => {
     const user = userEvent.setup()
     render(<NotesVotePanel />)
     expect(screen.getByTestId('notes-panel')).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: 'Vote' }))
+    await user.click(screen.getByRole('tab', { name: 'Applaudimètre' }))
     expect(screen.getByTestId('vote-panel')).toBeInTheDocument()
     expect(screen.queryByTestId('notes-panel')).not.toBeInTheDocument()
   })
