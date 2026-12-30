@@ -52,10 +52,6 @@ test.beforeAll(async () => {
   })
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  const fallbackWarning = page.getByRole('alertdialog', { name: 'Microphone fallback' })
-  await page.addLocatorHandler(fallbackWarning, async () => {
-    await fallbackWarning.getByRole('button', { name: 'OK' }).click()
-  })
 })
 
 test.afterAll(async () => {

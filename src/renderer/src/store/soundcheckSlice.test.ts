@@ -150,6 +150,25 @@ describe('restoreVotes', () => {
 })
 
 describe('meter status', () => {
+  it('raises no warning when the USB microphone is absent at startup', () => {
+    store().setMeterStatus({
+      state: 'starting',
+      preferred: 'usb',
+      activeDevice: null,
+      fallback: false,
+      error: null
+    })
+    store().setMeterStatus({ ...running(INTERNAL, true), state: 'starting' })
+    store().setMeterStatus(running(INTERNAL, true))
+    expect(sc().fallbackWarning).toBeNull()
+    expect(sc().status?.fallback).toBe(true)
+  })
+
+  it('raises no warning when the first status is already the fallback', () => {
+    store().setMeterStatus(running(INTERNAL, true))
+    expect(sc().fallbackWarning).toBeNull()
+  })
+
   it('raises the fallback warning once when the meter falls back to Internal', () => {
     store().setMeterStatus(running(USB))
     expect(sc().fallbackWarning).toBeNull()

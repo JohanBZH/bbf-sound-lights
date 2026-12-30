@@ -9,16 +9,23 @@
   max-width: 100%;
 }
 
-/* Square, as large as the height allows. Its white margin is part of the code: a reader
-   needs the quiet zone around it. Never smoothed: each module must stay a sharp square. */
+/* Square, as large as the height allows, white on the stone with nothing behind it (the
+   filter is defined next to the picture). The margin of the picture becomes bare stone: a
+   reader still needs that quiet zone, so nothing may be laid over it. Never smoothed: each
+   module must stay a sharp square. */
 .web-join__qr {
   flex: none;
   width: min(34vw, 62vh);
   height: min(34vw, 62vh);
-  border-radius: 0.6vw;
-  background: #fff;
   image-rendering: pixelated;
-  box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.6);
+  filter: url(#web-join-qr-white);
+}
+
+/* Holds the definition of the filter only: it takes no room on the screen. */
+.web-join__filter {
+  position: absolute;
+  width: 0;
+  height: 0;
 }
 
 .web-join__words {

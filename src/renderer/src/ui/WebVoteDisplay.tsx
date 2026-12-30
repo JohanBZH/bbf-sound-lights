@@ -18,9 +18,23 @@ export default function WebVoteAudienceScreen({
         <p className="vote-display__kicker">Vote secret</p>
         <div className="web-join">
           {state.qr && (
-            // The picture comes from the service as black on white: a QR code is read by
-            // contrast, so it keeps its white card on the dark stone.
-            <img className="web-join__qr" src={state.qr} alt="" data-testid="web-display-qr" />
+            // The picture comes from the service as black on white. On the dark stone it is
+            // shown the other way round, white modules and nothing behind them: the filter
+            // below paints every pixel white and makes it as opaque as it was dark, so the
+            // white of the picture (its margin included) lets the stone through. The last row
+            // reads "opacity = its own opacity minus its red": a filter also covers a band
+            // around the picture, which is transparent and must stay so.
+            <>
+              <svg className="web-join__filter" aria-hidden="true">
+                <filter id="web-join-qr-white" colorInterpolationFilters="sRGB">
+                  <feColorMatrix
+                    type="matrix"
+                    values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -1 0 0 1 0"
+                  />
+                </filter>
+              </svg>
+              <img className="web-join__qr" src={state.qr} alt="" data-testid="web-display-qr" />
+            </>
           )}
           <div className="web-join__words">
             <p className="web-join__hint">

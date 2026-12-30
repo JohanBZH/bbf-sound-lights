@@ -40,11 +40,6 @@ test('a note typed just before closing the window is in the saved playlist', asy
 
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  // Intended on a machine without the USB microphone, and modal: acknowledge it (see app.spec.ts).
-  const fallbackWarning = page.getByRole('alertdialog', { name: 'Microphone fallback' })
-  await page.addLocatorHandler(fallbackWarning, async () => {
-    await fallbackWarning.getByRole('button', { name: 'OK' }).click()
-  })
 
   await page.getByTestId(`playlist-row-${PLAYLIST}`).click()
   await page.getByRole('button', { name: /load into deck a/i }).click()

@@ -146,15 +146,6 @@ test.beforeAll(async () => {
   )
   await page.waitForLoadState('domcontentloaded')
 
-  // The meter prefers a USB microphone and falls back to the internal one, with a modal
-  // "Microphone fallback" pop-up. That is the intended behaviour on a machine without the USB
-  // microphone, and a modal blocks every click behind it, at whatever moment the meter gets
-  // there. Acknowledge it whenever it shows up, like the operator would.
-  const fallbackWarning = page.getByRole('alertdialog', { name: 'Microphone fallback' })
-  await page.addLocatorHandler(fallbackWarning, async () => {
-    await fallbackWarning.getByRole('button', { name: 'OK' }).click()
-  })
-
   await page.waitForTimeout(500)
 })
 

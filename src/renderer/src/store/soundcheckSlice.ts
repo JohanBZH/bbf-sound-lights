@@ -91,8 +91,11 @@ export function createSoundcheckSlice(set: SetState): SoundcheckSlice {
       patch((sc) => {
         const previous = sc.status
         const deviceChanged = previous?.activeDevice?.id !== status.activeDevice?.id
-        const startsFallback =
-          status.fallback && status.activeDevice !== null && (!previous?.fallback || deviceChanged)
+        // The pop-up says that the microphone in use was lost and which one replaced it. At
+        // startup nothing was lost: a laptop without the USB microphone simply measures with
+        // its own, which the settings panel says, and a pop-up at every start teaches nothing.
+        const leavesChosenDevice = previous?.activeDevice != null && !previous.fallback
+        const startsFallback = status.fallback && status.activeDevice !== null && leavesChosenDevice
         // A device change or a meter restart in the middle of a take invalidates it: its
         // windows would mix two devices (or contain a gap).
         const lostTake = sc.takeRecording && (status.state !== 'running' || deviceChanged)

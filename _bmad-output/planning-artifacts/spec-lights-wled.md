@@ -23,70 +23,15 @@ console, more than one universe.
 
 ## 2. What exists
 
-From `docs/hardware` (I do not know which items are already bought; tell me):
-
-- 4 x Eurolite LED PARty Spot COB (item 42110201): one 15 W RGB COB LED each, 17.5 W, DMX in
-  and out on 3-pin XLR, plus a USB port for a QuickDMX receiver.
-- Eurolite QuickDMX wireless transmitter and receiver: a radio link that replaces one DMX cable.
-- A computer and a remote touch screen.
-
-From your messages: an ESP32 running WLED, on the local network of a TP-Link N300 router, which
-is reserved for the lights.
+An ESP32 running WLED, on the local network of a TP-Link N300 router, which is reserved for the lights.
 
 From the project history: an early experiment sent per-pixel colours to WLED over UDP to draw a
 VU meter on an LED strip. It was removed when the sound meter was rewritten, with the note that
 WLED output would come back "fed from reports, not from the audio callback". The meter now
 sends a 300 ms level ten times per second (added for "Cible"), which is exactly that feed.
 
-Open point: the hardware list has DMX spots and no LED strip; the old experiment drove a strip
-and no spots. Section 3 exists because these are two different kinds of light.
-
 ## 3. The concepts, and the one structural choice
 
-### 3.1 DMX512 in five sentences
-
-DMX512 is the standard that stage lights have spoken since the 1980s. A controller sends, about
-40 times per second, a frame of up to 512 numbers from 0 to 255 over one cable; the frame is
-called a universe and each number a channel. The cable goes from the controller to the first
-fixture, from its output to the next one, and so on (a daisy chain). Each fixture is told a
-start address and reads a few consecutive channels from there. What each channel means is fixed
-by the fixture and its mode, and is printed in its manual: nothing is negotiated, and a fixture
-never answers.
-
-The decision that follows: the app needs a description of each fixture (its mode and start
-address), because that is the only way to know which numbers to send.
-
-### 3.2 Your spots
-
-Verified in the manual. The spot has five modes; two are useful here.
-
-| Mode                         | Ch 1   | Ch 2   | Ch 3 | Ch 4   | Ch 5             | Ch 6           | Ch 7              |
-| ---------------------------- | ------ | ------ | ---- | ------ | ---------------- | -------------- | ----------------- |
-| 5 channels (factory default) | red    | green  | blue | dimmer | strobe and sound |                |                   |
-| 7 channels                   | dimmer | strobe | red  | green  | blue             | colour presets | internal programs |
-| 3 channels                   | red    | green  | blue |        |                  |                |                   |
-
-In 5-channel mode, channel 5 is: 0 nothing, 1 to 5 sound-controlled colours, 6 to 10 nothing,
-11 to 255 strobe, faster as the value rises. In 7-channel mode the strobe (channel 2) is 0 to 9
-off, 10 to 255 faster.
-
-Consequences. Four spots in 5-channel mode use addresses 1, 6, 11 and 16: 20 channels of the 512. Channel 5 must be held at 0, or the spots start reacting to their own microphone. The mode
-and the address are set on each spot (MENU until "DMX", ENTER, pick the mode, ENTER, pick the
-address "d", ENTER); a dot flashes on the display when DMX arrives, which is the first thing to
-look at when nothing lights up.
-
-### 3.3 Wireless DMX
-
-QuickDMX replaces one cable by a radio link in the 2.4 GHz band: DMX in at the transmitter, the
-same DMX out at the receiver. It is not a network and the app never talks to it. Fact: it uses
-the same band as the N300, the ESP32 and every phone in the room. The manufacturer says its
-frequency hopping coexists with Wi-Fi; users report dropouts of one to five seconds in rooms
-full of phones. I have no measurement for your venue. This is the main technical risk of the
-whole lighting chain, and section 9 has the test that settles it.
-
-To check on your side: whether your receiver is the XLR model (it feeds a chain of spots) or
-the USB stick (it plugs into one spot; whether that spot then passes DMX on to the others is
-not said in the manual).
 
 ### 3.4 WLED
 
