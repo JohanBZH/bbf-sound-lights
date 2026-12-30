@@ -547,7 +547,6 @@ app.whenReady().then(() => {
 let quitAfterFileWork = false
 app.on('will-quit', (event) => {
   meterService?.dispose()
-  lightsService?.dispose()
   webVoteService?.dispose()
   if (quitAfterFileWork || !hasPendingFileWork()) return
   event.preventDefault()

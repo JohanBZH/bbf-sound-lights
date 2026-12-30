@@ -1,360 +1,161 @@
-# Lights: specification and decisions
+# Lights: WLED's page inside the app
 
-Written 2026-12-26. Status: draft, waiting for the decisions in section 10.
+Rewritten 2026-12-30. It describes what is built. Statements about the app were checked
+against the code that day; what was not verified is listed in section 9.
 
-This document specifies how the app drives lights, and lays out every choice that has to be
-made before code is written. Where a fact comes from a source, the source is in section 12.
-Where it is my inference or opinion, it says so.
+## 1. Purpose
 
-How to use it: read sections 1 to 3 (the concepts and the one structural choice), tick one box
-per decision in section 10, and tell me. Everything else follows from those ticks.
+The lights are an ESP32 running WLED, a firmware that drives addressable LED strips and serves
+its own web page to control them: colours, effects, presets, settings. The app shows that page
+in place of the sample pads, so the operator sets the light from the screen that already plays
+the music, without a browser beside it.
 
-## 1. What this is for
+The app does not command the light. It displays WLED's interface and says whether the device
+answers. Everything the light does is decided in WLED's page.
 
-Goal: the app that already plays the music, the samples, the vote and "Cible" also sets the
-light, so that one operator runs the whole show from one screen.
+## 2. Hardware
 
-In scope: choosing looks by hand, recalling them on show events (a vote being listened to, a
-choice announced, a target reached, a sample fired), and showing a level on light (a gauge or a
-pulse driven by the sound meter).
+What exists:
 
-Out of scope for now: moving heads, timeline programming against a track, DMX input from a
-console, more than one universe.
+- a TP-Link TL-WR841N router (N300, 2.4 GHz), reserved for the lights and without internet;
+- one ESP32 running WLED.
 
-## 2. What exists
+Not known: whether an LED strip is wired to the ESP32, and which WLED version it runs. Nothing
+else is bought or planned.
 
-An ESP32 running WLED, on the local network of a TP-Link N300 router, which is reserved for the lights.
+## 3. The network
 
-From the project history: an early experiment sent per-pixel colours to WLED over UDP to draw a
-VU meter on an LED strip. It was removed when the sound meter was rewritten, with the note that
-WLED output would come back "fed from reports, not from the audio callback". The meter now
-sends a 300 ms level ten times per second (added for "Cible"), which is exactly that feed.
+The laptop and the ESP32 are on the router's network, the ESP32 at an address the router
+reserves for it, so that the app can be told one address that never changes. The procedure,
+the addressing plan (`192.168.77.x`, WLED at `192.168.77.10`) and the case of a laptop that is
+on the internet at the same time are in `docs/network-setup.md`.
 
-## 3. The concepts, and the one structural choice
+## 4. What the app does
 
+**Where.** The header has a control with four positions: Pads, Vote, Lights, Off. Lights
+replaces the pads and only them; the playlists, the gauges and the mixer stay under it.
 
-### 3.4 WLED
+**Address.** A field takes the address of the ESP32 and a Connect button saves it. It accepts
+an IPv4 address in numbers, with `:port` after it when the port is not 80, or a whole URL
+pasted from a browser, from which the address is kept. A name such as `wled.local` is refused
+with a message. An empty field removes the address.
 
-WLED is firmware for the ESP32 that drives addressable LED strips: strips where each LED has
-its own colour. It has a web interface, stored looks called presets, well over a hundred
-built-in effects, and several ways to be controlled over the network. Current release: 16.1.0, dated
-2026-12-24, which contains security fixes; whatever is on your ESP32, update it.
+**Status.** Once an address is saved, the app asks the device whether it is there, at once and
+then every 3 seconds, for as long as the Lights screen is shown. The line next to the field
+shows a green dot with the device's name, WLED's version and its Wi-Fi signal quality in
+percent, or a red dot with the reason: no connection, no answer within 2 seconds, an HTTP
+error, or "answers, but not as WLED" when another machine is at that address (the router's own
+page, for instance).
 
-WLED thinks in pixels, DMX in fixtures. WLED can also output DMX through a small adapter chip
-(MAX485), treating each DMX fixture as one pixel. Facts about that feature: it needs a special
-build of the firmware (compiled with a flag, or a binary named with "_dmx" if the release
-offers one, which I could not confirm for 16.x), the output pin is fixed to GPIO2, it handles
-one universe and up to 15 channels per fixture, and each channel can be set to red, green,
-blue, white, dimmer, always 0 or always 255. That is enough for your spots (5-channel mode:
-red, green, blue, 255, 0). Opinion: it is a side feature whose documentation still speaks of
-version 0.9.2, and reports from ESP32 users are mixed. It may work first time; it has to be
-tried before anything is built on it.
+**The page.** WLED's page appears as soon as the device has answered once. From then on it
+stays, whatever the link does: WLED's interface reconnects by itself, and loading it again at
+each short drop would throw away what the operator was doing in it. A reload button starts the
+page again from nothing. Changing the address does the same. Leaving the Lights screen removes
+the page; coming back loads it again.
 
-### 3.5 The structural choice: what carries the light from the app to the spots
+**When the device is off.** Before it has ever answered, the screen shows a line of text in
+place of the page: "Looking for WLED at ...", then "No WLED at ..." with the reason, and the
+page comes by itself when the device answers. A lights failure is never a dialog and never
+blocks the rest of the app.
 
-Three serious ways. All three end at the same QuickDMX transmitter (or a cable).
+**Height.** A bar under the lights is dragged to make them taller or smaller; with the bar
+focused, the arrow keys do it in steps of 24 pixels. The lights are never smaller than 160
+pixels, and never so tall that less than 320 pixels are left for what is under them. The
+height is saved when the drag ends and is there at the next start (420 pixels the first time).
 
-```
-A  App --Wi-Fi (N300)--> ESP32 + WLED "DMX build" --MAX485--> QuickDMX --> spots
-                                    \--> LED strip (optional, same ESP32)
+**Settings.** The address and the height are kept in `lights-settings.json` in the app's data
+folder (`~/.config/bbf-sound-lights`). A missing or damaged file gives the defaults; a file
+edited by hand is brought back to valid values when read.
 
-B  App --USB--> USB-DMX interface --> QuickDMX --> spots
-   App --Wi-Fi (N300)--> ESP32 + WLED --> LED strip (optional, separate)
+## 5. Why it is built this way
 
-C  App --Wi-Fi (N300), sACN or Art-Net--> ESP32 "DMX node" firmware --> QuickDMX --> spots
-   App --same protocol--> ESP32 + WLED --> LED strip (optional; WLED accepts sACN and Art-Net)
-```
+**WLED's own page, not a remake of its controls.** WLED already has an interface for
+everything it can do, kept up to date by its authors with each firmware release. Rebuilding
+even a part of it in the app would be work to redo at each of those releases, for a worse
+result. Showing the page costs one frame and follows WLED by itself.
 
-|                                 | A: WLED does everything                                          | B: USB-DMX for the spots                                          | C: a standard lighting protocol                                                     |
-| ------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Extra hardware                  | MAX485 module and an XLR socket, a few euros (not price-checked) | Enttec Open DMX USB, 55 to 70 EUR; FTDI-based clones 27 to 42 EUR | a second ESP32 (7 to 15 EUR) and a MAX485, or a commercial node (not price-checked) |
-| Radio hops to the spots         | 2 (Wi-Fi, then QuickDMX)                                         | 1 (QuickDMX)                                                      | 2                                                                                   |
-| What must work that is unproven | WLED's DMX build on your board                                   | precise serial timing from the PC                                 | a third-party firmware to pick and flash                                            |
-| If the Wi-Fi drops              | spots keep their last look (WLED runs alone)                     | spots unaffected                                                  | spots freeze or go dark, depending on the node                                      |
-| What you learn                  | UDP, a JSON API, flashing firmware, wiring a transceiver         | DMX at the wire level: break, start code, frame timing, in Rust   | the protocols real consoles speak; any lighting software could drive your rig       |
-| What the app must contain       | one driver (WLED)                                                | two drivers if there is also a strip                              | one driver                                                                          |
-| Reversible                      | yes                                                              | yes                                                               | yes                                                                                 |
+**A frame with a short list of rights.** A page shown in a frame is another document, from
+another machine. The frame's `sandbox` attribute lists what it may do, and the list is what
+WLED's page needs: run its scripts, keep its own origin (without it WLED refuses to save
+settings), submit forms, ask "are you sure?", download a backup file, open its help links.
+What is withheld is navigating the window that holds it: nothing shown in the frame can
+replace the app. Two more facts close the picture. The bridge to the main process
+(`window.api`) exists in the app's own page only, not in the frame, which an end-to-end test
+checks. A link the page opens in a new window is handed to the system browser. The app's
+security policy allows frames from plain `http` addresses and nothing else from outside.
 
-Recommendation, medium confidence: start with A, because it is what you asked for, costs almost
-nothing and is decided by one evening's bench test (section 9, test T2). If the WLED DMX build
-misbehaves on your board, fall back to B, which is the most robust chain and the one I would
-choose for a paid show: it removes Wi-Fi from the path to the spots. The assumption behind
-"start with A" is that you already own the ESP32. C teaches the most about the lighting
-industry and is the right destination if the rig grows, but it adds a firmware choice before
-the first light turns on.
+**The status is asked by the main process.** That same security policy lets the app's page
+talk to the app itself and to nothing on the network. The page therefore asks the main
+process, which makes the HTTP request (`GET /json/info`) and returns the answer or the reason
+there is none. Two questions asked at the same moment share one request: an ESP32 serves
+requests in parallel badly.
 
-The design in section 6 keeps this choice reversible: the app computes colours per fixture and
-hands them to a driver; A, B and C are three drivers behind the same interface.
+**An address, not a name.** A name has to be looked up before each connection by a service
+(mDNS) that is not present on every machine. A show should not depend on it, so the app takes
+the address reserved on the router.
 
-## 4. The network on the N300
+## 6. Where the code is
 
-- The ESP32 joins the N300 over Wi-Fi (the ESP32 only does 2.4 GHz, which is what the N300
-  offers). It gets a fixed address through the router's "DHCP > Address Reservation" page,
-  keyed on its MAC address. The app is configured with that address. Automatic discovery
-  (mDNS, `wled-xxxx.local`) is a convenience for later, not something a show should depend on.
-- The computer joins the N300 by cable if it has an Ethernet port: one radio link fewer.
-- The N300 has no internet. If the computer also needs internet during the show (for the web
-  vote results, over a phone's connection), it will have two networks at once, and the N300
-  will still announce itself as the way out to the internet. Symptom: the internet "stops
-  working" when the lights network is plugged in. Fix: on the computer, give the lights
-  interface a manual address with no gateway. This is worth doing once, calmly, before a show.
-- Wi-Fi password on, WPA2, the N300's admin password changed. Nobody in the audience needs this
-  network. WLED 16.1 added protection against malicious web pages; a WLED settings PIN and OTA
-  lock can be set too.
-- Channel: fixed (1, 6 or 11), 20 MHz wide, chosen at the venue after looking at what else is
-  on air. It also leaves the rest of the band to QuickDMX.
+- `src/renderer/src/ui/LightsScreen.tsx`: the address field, the status line, the frame.
+- `src/renderer/src/ui/ResizablePane.tsx`: the height and its bar, shared with the vote.
+- `src/main/lightsService.ts`: the settings file and the status question.
+- `src/main/wledStatus.ts`: the HTTP request to WLED and the wording of its failures.
+- `src/shared/lights/`: reading an address, validating the settings, recognising WLED's
+  answer. Pure functions.
+- `src/main/index.ts`, `src/preload/index.ts`: the three calls the page can make
+  (`lights:getSettings`, `lights:setSettings`, `lights:getStatus`).
 
-## 5. Functional requirements
+## 7. Tests
 
-Each line is one requirement. "Later" marks what is not needed for a first working rig.
+- Unit tests on the pure functions: addresses accepted and refused, settings brought back to
+  valid values, an answer recognised as WLED's or not.
+- `src/main/test/fakeWled.ts` is a stand-in for the device: an HTTP server on localhost that
+  answers like WLED, or stays silent, or answers as something else. The status question and
+  the service are tested against it with real connections.
+- `LightsScreen.test.tsx` covers the screen's states with a simulated main process.
+- `e2e/lights.spec.ts` runs the built app against the fake device: the page really appears in
+  the frame, the frame cannot reach the app, the height is dragged and saved, a device that is
+  off is a message. Only the built app can show whether the security policy and the sandbox
+  let the page through, which is why this file exists.
 
-Setup
-
-- LR1. A settings panel holds the rig: the driver and its address, and for each fixture a name,
-  a DMX start address and a mode. Saved in the app's data folder like the other settings.
-- LR2. A status readout shows whether the lights answer, and for WLED its version, name and
-  signal quality. A lost link shows within 3 seconds and never blocks the rest of the app.
-- LR3. A "test" action lights each fixture in turn (red, green, blue), to check addresses.
-
-Manual control
-
-- LR4. Blackout: one always-visible button, and a keyboard key. It wins over everything.
-- LR5. Master brightness.
-- LR6. A colour for all fixtures, or per fixture.
-- LR7. Scenes: named looks (a colour per fixture, a brightness, an optional fade time).
-  Create, rename, delete, recall with one click. A fade between two scenes.
-- LR8. Later: strobe, with the limits of section 8.
-
-Reacting to the show
-
-- LR9. Cues: a table linking a show event to a scene. Events available from day one, because
-  the app already produces them: vote listening, vote heard, choice, shared choice; target
-  practice, countdown, recording, passed, missed; a given sample pad fired.
-- LR10. Level on light: while "Cible" runs (or on demand), the 300 ms level drives the light.
-  On spots: brightness, or a colour that changes when the level is inside the target. On a
-  strip: the same gauge as on the screen, band included.
-- LR11. Later: cues attached to a playlist track; control from the MIDI controller.
-
-Behaviour when things go wrong
-
-- LR12. The lights never stop the show: every failure is a notice and a status, never a dialog.
-- LR13. If the app stops sending, the lights return by themselves to a defined rest look
-  within 2 seconds (never stay frozen on a flash, never go black unless the rest look is black).
-- LR14. On start, the app does not change the light until the operator does something.
-
-## 6. Design
-
-### 6.1 Two ways of commanding light
-
-Recall: the app says "show look number 3" and the device does the rest. One small message, the
-device keeps going alone, a lost packet costs nothing visible. This is right for scenes and cues.
-
-Stream: the app sends every colour, 20 to 40 times per second. Needed when the light follows
-something only the app knows (the sound level). The light is only as alive as the link.
-
-The app needs both, and uses the stream only while something is actually moving.
-
-### 6.2 Where the code lives
-
-Same layout as the sound meter, for the same reasons.
-
-- `src/shared/lights/`: pure functions, no I/O. Fixture profiles (the table of 3.2 as data),
-  scene to DMX values, level to gauge colours, fades. Unit-tested without any hardware.
-- `src/main/lightService.ts`: owns the connection. Network and serial ports are operating
-  system resources, which the architecture puts in the main process (AD-1); it also keeps the
-  page's security policy untouched, since the page itself never opens a connection.
-- A `LightDriver` interface with one implementation per transport: `show(frame)` for a stream
-  frame, `recall(look)`, `status()`, `close()`. Options A, B and C of section 3.5 are three
-  implementations; the rest of the app cannot tell them apart.
-- `src/renderer/src/store/lightsSlice.ts` and a `lightsController`: the controller watches the
-  store (vote phase, target phase, pad fired) and turns changes into scene recalls, like
-  `voteDisplayController` does for the audience screen.
-- A panel next to Notes, Vote and Cible.
-
-### 6.3 Talking to WLED (drivers A and the strip)
-
-Recall and settings: HTTP POST to `http://<address>/json/state` with only the fields to change.
-Examples: `{"on":true,"bri":128}`; `{"ps":3}` recalls preset 3; `{"seg":[{"id":0,"col":
-[[255,80,0]]}],"tt":7}` sets a colour with a 700 ms fade (`tt` is in tenths of a second, for
-this call only). `GET /json/info` gives the version, the LED count, the name and the signal
-quality for LR2. Requests are sent one after another, never in parallel (the documentation
-asks for it).
-
-Stream: UDP datagrams to port 21324 (WLED's default, changeable in its settings).
-
-```
-byte 0   2          protocol "DRGB": colours for LED 0, 1, 2, ... in order
-byte 1   2          seconds WLED waits after the last packet before returning to its own look
-byte 2.. R G B      one triplet per LED, up to 490 LEDs per packet
-```
-
-Four spots are four LEDs: a packet of 14 bytes. Byte 1 is what implements LR13 for free: stop
-sending, and two seconds later WLED is back on its preset. WLED applies its own brightness and
-gamma to streamed colours. For strips longer than 490 LEDs, protocol 4 (DNRGB) adds a start
-index. UDP gives no acknowledgement: the status readout comes from HTTP, not from the stream.
-
-Scenes can be stored in the app (sent as colours) or in WLED (recalled by number). Decision L4.
-
-### 6.4 Talking DMX directly (driver B)
-
-A USB-DMX interface of the "Open DMX" kind is a serial port. A frame is: hold the line low for
-at least 88 microseconds (the break), high for at least 8 (mark after break), then a start code
-of 0, then the channels, at 250 000 bits per second, 8 data bits, 2 stop bits; repeat 30 to 40
-times per second, forever, since fixtures go to their own fallback when frames stop. The timing
-is the computer's job with this kind of interface, so the sender belongs in the Rust addon, on
-its own thread, like the audio capture. The "Pro" kind of interface (about 170 to 180 EUR) does
-the timing itself and takes a simple message; not needed for four spots.
-
-### 6.5 Testing without hardware
-
-- Unit tests on the pure functions (scene to channel values for each mode of the spot, fades,
-  gauge mapping).
-- A fake WLED inside the test suite: a UDP socket and a small HTTP server on localhost that
-  record what they receive. The driver is tested against it, including the lost-link cases.
-- The existing end-to-end suite gets one test with the fake WLED: firing a cue sends the
-  expected packet.
-- With hardware: the bench tests of section 9.
-
-## 7. Data
-
-```ts
-interface FixtureProfile {
-  id: string
-  name: string
-  modes: Record<string, ChannelRole[]>
-}
-type ChannelRole = 'red' | 'green' | 'blue' | 'dimmer' | 'zero' | 'full'
-
-interface Fixture {
-  id: string
-  name: string
-  profileId: string
-  mode: string
-  address: number
-}
-interface Rig {
-  driver: 'wled' | 'usb-dmx' | 'sacn'
-  host: string
-  fixtures: Fixture[]
-}
-
-interface Scene {
-  id: string
-  name: string
-  fadeMs: number
-  brightness: number
-  colours: Record<string /* fixture id */, [number, number, number]>
-}
-interface Cue {
-  event: ShowEvent
-  sceneId: string
-}
-```
-
-One profile ships with the app (the PARty Spot COB, both useful modes). Adding another fixture
-later means adding data, not code.
+None of these involves a real ESP32.
 
 ## 8. Safety
 
-- Flashing light can trigger seizures in people with photosensitive epilepsy; the range usually
-  given as most dangerous is roughly 3 to 30 flashes per second. This is general guidance, not
-  legal advice for your venue. Proposal: no strobe in the first version; if added later, capped
-  at 3 flashes per second by the app, never triggered by a cue without a deliberate setting,
-  and announced to the public.
-- Blackout (LR4) is the stop button and must be testable with the lights off-line.
-- Mains: the spots are 17.5 W each with fixed Euro plugs; nothing to wire. An LED strip is a
-  different matter: at 5 V a strip can draw up to about 60 mA per LED at full white, so 300
-  LEDs can ask for 18 A. Use a supply sized for the strip, set WLED's current limiter to the
-  supply's rating, inject power at both ends, and put a fuse on the 5 V line. Ask me before
-  wiring one; I will go through it step by step.
+These two points depend on what is wired to the ESP32 and on what is chosen in WLED's page.
+The app enforces neither.
 
-## 9. Bench tests to run before building on any option
+- **Power of an LED strip.** On a 5 V strip each LED can draw about 60 mA at full white, so
+  300 LEDs can ask for 18 A. The supply must be sized for the strip, WLED's current limiter
+  set to the supply's rating, power injected at both ends of a long strip, and a fuse put on
+  the 5 V line. The figure is the usual one for this kind of strip, not a measurement of
+  yours: check the strip's data sheet before wiring.
+- **Flashing light.** WLED has strobe and fast-flashing effects. Flashing light can trigger
+  seizures in people with photosensitive epilepsy; the range usually given as most dangerous
+  is roughly 3 to 30 flashes per second. This is general guidance, not legal advice for a
+  venue. Keep such effects out of the presets used in a show, or announce them.
 
-Each test answers one question with the smallest setup.
+## 9. Not built, not decided, not verified
 
-- T1, WLED reachable (needs the ESP32 and the N300 only). Reserve its address, open its page
-  from the computer, run `curl -X POST -d '{"on":true,"bri":64}' http://<address>/json/state`.
-  Pass: the built-in test LED or strip reacts and the reply is `{"success":true}`.
-- T2, WLED DMX output (needs a MAX485 module and one spot, cabled, no radio). Flash the DMX
-  build, wire the MAX485 to GPIO2, set the fixture map to red, green, blue, 255, 0, put the
-  spot in 5-channel mode at address 1. Pass: the dot on the spot flashes and a colour chosen in
-  WLED shows on the spot. This decides between options A and B.
-- T3, the radio link (transmitter, receiver, one spot). Same as T2 through QuickDMX. Pass: no
-  visible difference from the cable.
-- T4, coexistence. T3 running a slow colour fade, while a phone streams video over the N300 a
-  metre away and three or four phones have Wi-Fi and Bluetooth on. Watch for ten minutes. Pass:
-  no freeze, no flash of wrong colour. A failure here is the reason to cable the spots or to
-  move the transmitter.
-- T5, latency. A cue fired from the app, filmed with a phone at 60 frames per second together
-  with the screen. Pass: under 150 ms, which reads as "at the same time".
+Not built and not decided: the app triggering the light by itself, for instance a preset
+recalled when a vote opens, or a level shown on the strip. If it is wanted one day, WLED's
+JSON API is the entry point (`POST /json/state` with `{"ps": n}` recalls preset `n`). Nothing
+is designed for it.
 
-## 10. Decisions
+Not verified:
 
-Tick one box per line. My recommendation is first and marked. "Confidence" is mine.
+- Nothing was run against the real ESP32. The behaviour of WLED's actual page inside the frame
+  (saving settings, downloading a backup, opening help links) is the reason for each right in
+  the sandbox list, and has only been exercised with the fake device's one-line page.
+- WLED's version on the ESP32. The release list read on 2026-12-26 gave 16.1.0, dated
+  2026-12-24, as the latest, with security fixes.
+- WLED's page has no login by default: whoever is on the lights network can open it. The
+  Wi-Fi password of that network is what protects it. WLED also offers a settings PIN and an
+  update lock; neither has been looked at on this device.
 
-- **L1. What carries the light to the spots** (section 3.5)
-  - [ ] A: WLED with DMX output, tried first with test T2 (recommended, medium confidence;
-        assumes you own the ESP32)
-  - [ ] B: a USB-DMX interface for the spots (55 to 70 EUR, or 27 to 42 EUR for a clone)
-  - [ ] C: sACN or Art-Net to a DMX node
-- **L2. Is there an LED strip in the first version?**
-  - [ ] No, spots only (recommended: nothing to buy, nothing to wire)
-  - [ ] Yes, driven by the same WLED (strip, supply and small parts: roughly 50 to 100 EUR,
-        from price snapshots, to be re-checked when buying)
-- **L3. Spot mode**
-  - [ ] 5 channels, the factory default: red, green, blue, dimmer, strobe (recommended: nothing
-        to change on the spots but the address)
-  - [ ] 7 channels (adds the spots' built-in colour presets and programs, which the app does
-        not need)
-- **L4. Where scenes live**
-  - [ ] In the app, sent as colours (recommended: one place to edit, saved with the rest,
-        works with any driver)
-  - [ ] In WLED as presets, recalled by number (keeps working with the app closed; ties the
-        scenes to WLED and to option A)
-- **L5. First version scope**
-  - [ ] Setup, status, blackout, brightness, colour, scenes, cues on vote and Cible events
-        (recommended)
-  - [ ] The above plus the level on light (LR10)
-  - [ ] Manual control only, cues later
-- **L6. Strobe**
-  - [ ] Not in the first version (recommended)
-  - [ ] Yes, capped at 3 flashes per second
-- **L7. Rest look when the app is silent** (LR13)
-  - [ ] A dim warm white (recommended: the stage is never dark by accident)
-  - [ ] Black
-  - [ ] The last scene recalled
+## 10. Sources
 
-Questions only you can answer:
-
-1. Which of these do you already own: the ESP32, a MAX485 module, an LED strip, the QuickDMX
-   pair, the four spots?
-2. Is your QuickDMX receiver the XLR box or the USB stick?
-3. Does the computer have an Ethernet port, and will it need internet during the show?
-
-## 11. Order of work once decided
-
-1. Bench tests T1 and T2 (you, with me guiding; no app code).
-2. Pure functions and the spot profile, with tests.
-3. The driver for the chosen option, against the fake device.
-4. Settings, status, blackout, brightness and colour.
-5. Scenes, then cues.
-6. Tests T3 to T5 on the real rig; level on light if chosen.
-
-## 12. Sources
-
-Read on 2026-12-26. Prices are retail snapshots found that day, not quotes.
-
-- Spot manual, Eurolite LED PARty Spot COB, item 42110201, pages 24 and 28 to 31:
-  https://r2.gear4music.com/media/90/902814/download_902814.pdf
-- WLED releases (16.1.0 marked latest, 2026-12-24): https://github.com/wled/WLED/releases
-- WLED JSON API: https://kno.wled.ge/interfaces/json-api/
-- WLED realtime UDP: https://kno.wled.ge/interfaces/udp-realtime/
-- WLED DMX output: https://kno.wled.ge/interfaces/dmx-output/
-- QuickDMX specifications and user reports: https://www.thomann.de/gr/eurolite_quickdmx_wireless_bundle.htm
-- TP-Link address reservation: https://tp-link.com/lk/support/faq/182
-- Enttec Open DMX USB price: https://musicstore.de/en_DE/EUR/Enttec-Open-DMX-USB-Interface-512-CH-DMX-USB-2-0/art-LIG0011945-000
-- ESP32 DevKitC price: https://www.mouser.fr/en/ProductDetail/356-ESP32-DEVKITC32E
-
-Not verified: whether a ready-made DMX build exists for WLED 16.x; the price of MAX485 modules,
-XLR parts, commercial Art-Net nodes and the QuickDMX pair; the DMX frame timings of section
-6.4, which I give from memory of the standard and will check against it before writing driver B.
+- WLED JSON API (`/json/info`, `/json/state`): https://kno.wled.ge/interfaces/json-api/ (read
+  2026-12-28)
+- WLED releases: https://github.com/wled/WLED/releases (read 2026-12-26)
+- Network procedure and its own sources: `docs/network-setup.md`

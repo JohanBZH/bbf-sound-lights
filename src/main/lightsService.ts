@@ -2,7 +2,7 @@ import { promises as fs } from 'fs'
 import type { LightLinkStatus, LightsSettings } from '../shared/types/lights'
 import { normalizeLightsSettings, parseWledAddress } from '../shared/lights/lightsSettings'
 import { serialized, writeJsonAtomic } from './jsonFile'
-import { WledDriver } from './wledDriver'
+import { askWled } from './wledStatus'
 
 /** Never fails: a missing or damaged file gives the defaults. */
 export async function readLightsSettings(filePath: string): Promise<LightsSettings> {
@@ -31,8 +31,10 @@ export async function writeLightsSettings(filePath: string, raw: unknown): Promi
 export class LightsService {
   private settings: LightsSettings | null = null
   private loading: Promise<LightsSettings> | null = null
-  // The connection to the device at the current address. Replaced when the address changes.
-  private link: { address: string; driver: WledDriver } | null = null
+  // The question on its way to the device, if any. Whoever asks meanwhile gets its answer:
+  // the ESP32 has little memory and serves requests in parallel badly, and WLED's own page,
+  // once shown, already keeps it busy.
+  private asking: { address: string; answer: Promise<LightLinkStatus> } | null = null
 
   constructor(private readonly settingsPath: string) {}
 
@@ -62,28 +64,19 @@ export class LightsService {
     return writeLightsSettings(this.settingsPath, this.settings)
   }
 
-  /** null: no address has been entered. */
+  /** null: no address has been entered. Never rejects: a device that is away is an answer. */
   async status(): Promise<LightLinkStatus | null> {
     const { address } = await this.getSettings()
     const target = parseWledAddress(address)
-    if (!target) {
-      this.dropLink()
-      return null
+    if (!target) return null
+    if (this.asking?.address === address) return this.asking.answer
+    const asking = { address, answer: askWled(target) }
+    this.asking = asking
+    try {
+      return await asking.answer
+    } finally {
+      // Unless the address changed meanwhile and another question took the place.
+      if (this.asking === asking) this.asking = null
     }
-    if (this.link?.address !== address) {
-      this.dropLink()
-      const driver = new WledDriver({ host: target.host, httpPort: target.port })
-      this.link = { address, driver }
-    }
-    return this.link.driver.status()
-  }
-
-  dispose(): void {
-    this.dropLink()
-  }
-
-  private dropLink(): void {
-    void this.link?.driver.close()
-    this.link = null
   }
 }

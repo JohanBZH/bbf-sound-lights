@@ -23,7 +23,6 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  service.dispose()
   await wled.stop()
   await fs.rm(dir, { recursive: true, force: true })
 })
@@ -70,8 +69,19 @@ describe('LightsService', () => {
     await service.setSettings({ address: addressOf(wled) })
     expect(await service.status()).toEqual({
       reachable: true,
-      device: { version: '16.1.0', name: 'Fake', ledCount: 4, signal: 80, live: false }
+      device: { version: '16.1.0', name: 'Fake', signal: 80 }
     })
+  })
+
+  it('sends one question for two asked at the same moment', async () => {
+    await service.setSettings({ address: addressOf(wled) })
+    const [first, second] = await Promise.all([service.status(), service.status()])
+    expect(first?.reachable).toBe(true)
+    expect(second).toEqual(first)
+    expect(wled.requests).toHaveLength(1)
+    // Each later question is a new one: the answer is not kept.
+    await service.status()
+    expect(wled.requests).toHaveLength(2)
   })
 
   it('reads the address saved by an earlier run', async () => {

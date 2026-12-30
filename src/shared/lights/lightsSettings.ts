@@ -16,7 +16,7 @@ const ADDRESS = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?$/
  * An address in numbers only, never a name like "wled.local": a name has to be looked up
  * before every connection, by a service (mDNS) that is not there on every machine, and a show
  * should not depend on it. The address is the one reserved for the ESP32 on the lights router
- * (docs/network setup.md).
+ * (docs/network-setup.md).
  */
 export function parseWledAddress(text: string): WledAddress | null {
   const bare = text

@@ -40,11 +40,6 @@ test.beforeAll(async () => {
   expect(userData).toBe(userDataDir)
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
-  // Intended on a machine without the USB microphone, and modal: acknowledge it (see app.spec.ts).
-  const fallbackWarning = page.getByRole('alertdialog', { name: 'Microphone fallback' })
-  await page.addLocatorHandler(fallbackWarning, async () => {
-    await fallbackWarning.getByRole('button', { name: 'OK' }).click()
-  })
 })
 
 test.afterAll(async () => {
@@ -64,8 +59,20 @@ const shot = async (name: string): Promise<void> => {
 
 const pads = (): Locator => page.locator('[data-testid^="pad-"]')
 const decks = (): Locator => page.getByTestId('queue-drop-zone')
-const paneHeight = async (): Promise<number> =>
-  (await page.getByTestId('resizable-pane').boundingBox())!.height
+// The height once it has stopped changing. A drag is a series of pointer moves, each of which
+// asks React for a new height; the last of them may not be on screen yet when the drag
+// returns, so the height is read until two readings 50 ms apart agree.
+const paneHeight = async (): Promise<number> => {
+  const read = async (): Promise<number> =>
+    (await page.getByTestId('resizable-pane').boundingBox())!.height
+  let height = await read()
+  for (;;) {
+    await page.waitForTimeout(50)
+    const next = await read()
+    if (next === height) return height
+    height = next
+  }
+}
 
 /** Presses on the bar under the lights, moves by `dy` pixels in small steps, and lets go. */
 async function dragHandle(dy: number): Promise<void> {

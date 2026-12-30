@@ -11,7 +11,7 @@ import type { LightLinkStatus, LightsSettings } from '../../../shared/types/ligh
 const ADDRESS = '192.168.77.10'
 const THERE: LightLinkStatus = {
   reachable: true,
-  device: { version: '16.1.0', name: 'Scène', ledCount: 30, signal: 78, live: false }
+  device: { version: '16.1.0', name: 'Scène', signal: 78 }
 }
 const AWAY: LightLinkStatus = { reachable: false, error: 'no answer within 2000 ms' }
 
