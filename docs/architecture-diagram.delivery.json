@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "45d4de25-f059-4052-80de-eb619415f6d0",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/jmons/Documents/bbf-sound-lights/docs/architecture-input.json",
+  "output": "/home/jmons/Documents/bbf-sound-lights/docs/architecture-diagram.html",
+  "specification": {
+    "sha256": "c94095fb68ebce29d66446588c2cf8b2914a60e363f060d366b75ffdba830eb6",
+    "bytes": 19149
+  },
+  "artifact": {
+    "sha256": "42d60c6d72ad487d46790dbc738bbdd5f9b0042706c1df8cbe39e45259ce01ae",
+    "bytes": 1293336
+  }
+}

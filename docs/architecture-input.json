@@ -2,31 +2,668 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "bbf-sound-lights — Electron Application Architecture",
-    "subtitle": "Main process, Renderer process, and Shared types",
-    "output": "architecture-diagram.html",
-    "visual_preset": "signal-flow",
-    "quality_profile": "showcase"
+    "title": "bbf-sound-lights: desktop app architecture",
+    "locale": "en",
+    "output": "docs/architecture-diagram.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:JohanBZH/bbf-sound-lights.git",
+      "revision": "b920f8f4c606414c2af9d0c2ffaf567fa46c96b3"
+    }
+  },
+  "layout": {
+    "mode": "auto"
   },
   "components": [
-    { "id": "shared-types", "type": "database", "label": "Shared Types", "sublabel": "TypeScript definitions", "pos": [200, 100], "size": [150, 60] },
-    { "id": "main-process", "type": "backend", "label": "Main Process", "sublabel": "Electron entry point", "pos": [100, 300], "size": [150, 60] },
-    { "id": "renderer-process", "type": "frontend", "label": "Renderer Process", "sublabel": "React + Vite", "pos": [300, 300], "size": [150, 60] },
-    { "id": "ipc", "type": "messagebus", "label": "IPC Channels", "sublabel": "Renderer ↔ Main", "pos": [200, 480], "size": [130, 60] },
-    { "id": "playlist-store", "type": "backend", "label": "Playlist Store", "sublabel": "Managed state", "pos": [50, 200], "size": [130, 60] },
-    { "id": "preset-store", "type": "backend", "label": "Preset Store", "sublabel": "Managed state", "pos": [250, 200], "size": [130, 60] },
-    { "id": "track-metadata", "type": "backend", "label": "Track Metadata", "sublabel": "Metadata service", "pos": [450, 200], "size": [130, 60] }
+    {
+      "id": "controller",
+      "type": "external",
+      "label": "Hercules controller",
+      "sublabel": "DJControl Instinct, USB MIDI",
+      "detail": "Found by a substring of its port name, because USB MIDI names vary by system and driver. Pads, faders, EQ knobs, transport buttons and the deck mode wheels all arrive as notes and control changes.",
+      "sources": [
+        {
+          "path": "src/renderer/src/midi/connection.ts",
+          "line": 15
+        },
+        {
+          "path": "src/renderer/src/midi/controllerProfile.ts",
+          "line": 134
+        }
+      ]
+    },
+    {
+      "id": "operator",
+      "type": "frontend",
+      "label": "Operator window",
+      "sublabel": "React UI, one zustand store",
+      "detail": "Pads, two decks with their playlists, mixer, presets, notes and vote panels. Every input (screen or controller) becomes a store action; the modules around the store react to its changes.",
+      "sources": [
+        {
+          "path": "src/renderer/src/App.tsx",
+          "line": 63
+        },
+        {
+          "path": "src/renderer/src/store/appStore.ts",
+          "line": 321
+        }
+      ]
+    },
+    {
+      "id": "audio",
+      "type": "frontend",
+      "icon": "active",
+      "label": "Audio engine",
+      "sublabel": "Web Audio: pads, decks, mic to B",
+      "detail": "Pads play decoded buffers; each deck has one audio element fed by a URL; the microphone can be sent to channel B. All three enter the same per-channel volume, EQ and crossfader chain, then a master limiter.",
+      "sources": [
+        {
+          "path": "src/renderer/src/audio/audioEngine.ts",
+          "line": 151
+        },
+        {
+          "path": "src/renderer/src/audio/trackPlayer.ts",
+          "line": 323
+        },
+        {
+          "path": "src/renderer/src/audio/micInput.ts",
+          "line": 82
+        }
+      ]
+    },
+    {
+      "id": "audience",
+      "type": "frontend",
+      "icon": "eye",
+      "label": "Audience window",
+      "sublabel": "same bundle, ?display=vote",
+      "detail": "A second window on the other screen. It renders the last screen it was sent: an applause vote, the target gauge, an ambient background or the web vote. Its backgrounds are fetched from the media protocol.",
+      "sources": [
+        {
+          "path": "src/renderer/src/main.tsx",
+          "line": 12
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 253
+        }
+      ]
+    },
+    {
+      "id": "preload",
+      "type": "security",
+      "label": "Preload bridge",
+      "sublabel": "window.api over contextBridge",
+      "detail": "The only object the pages get from Electron. Each method is one named IPC channel; subscriptions hide the Electron event and return an unsubscribe function.",
+      "sources": [
+        {
+          "path": "src/preload/index.ts",
+          "line": 16
+        },
+        {
+          "path": "src/preload/index.ts",
+          "line": 86
+        },
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 18
+        }
+      ]
+    },
+    {
+      "id": "main",
+      "type": "backend",
+      "label": "Main process",
+      "sublabel": "IPC handlers, windows, quit",
+      "detail": "Registers one handler per channel, creates both windows with context isolation and no Node integration, and holds the quit until pending file writes are done.",
+      "sources": [
+        {
+          "path": "src/main/index.ts",
+          "line": 392
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 324
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 548
+        }
+      ]
+    },
+    {
+      "id": "media",
+      "type": "backend",
+      "icon": "download",
+      "label": "Media protocol",
+      "sublabel": "bbf-media://, HTTP Range answers",
+      "detail": "Serves local audio, picture and video files a piece at a time (206 with Content-Range), so a three-hour track costs neither start-up time nor memory. Answers 404, 403, 415 or 416 when it cannot.",
+      "sources": [
+        {
+          "path": "src/main/mediaProtocol.ts",
+          "line": 102
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 380
+        }
+      ]
+    },
+    {
+      "id": "files",
+      "type": "database",
+      "label": "userData JSON files",
+      "sublabel": "presets, playlists, votes, settings",
+      "detail": "One small JSON file per preset, playlist and vote, plus one settings file per feature. The web vote session is the exception: a binary file encrypted by the system keychain.",
+      "sources": [
+        {
+          "path": "src/main/jsonFile.ts",
+          "line": 75
+        },
+        {
+          "path": "src/main/namedJsonStore.ts",
+          "line": 46
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 68,
+          "end_line": 90
+        }
+      ]
+    },
+    {
+      "id": "meter",
+      "type": "backend",
+      "icon": "chart",
+      "label": "Meter service",
+      "sublabel": "one native meter, retries a lost mic",
+      "detail": "Chooses the USB microphone, or the internal one as a fallback, keeps one native meter running on it, retries every two seconds after a device error, and runs the takes of a vote.",
+      "sources": [
+        {
+          "path": "src/main/meterService.ts",
+          "line": 66
+        },
+        {
+          "path": "src/main/meterService.ts",
+          "line": 41
+        }
+      ]
+    },
+    {
+      "id": "addon",
+      "type": "backend",
+      "icon": "tool",
+      "label": "audio-addon",
+      "sublabel": "Rust N-API, cpal capture thread",
+      "detail": "A native module built from audio-input/. It captures one input device outside Chromium and computes levels on its own threads. Loaded lazily: the app runs without it.",
+      "sources": [
+        {
+          "path": "audio-input/src/lib.rs",
+          "line": 230,
+          "end_line": 231
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 134
+        }
+      ]
+    },
+    {
+      "id": "lights",
+      "type": "backend",
+      "label": "Lights service",
+      "sublabel": "WLED address, is it there?",
+      "detail": "Keeps the address of the WLED device and the height of its pane, and answers whether the device is reachable. The question is asked from the main process because the page may not talk to the network.",
+      "sources": [
+        {
+          "path": "src/main/lightsService.ts",
+          "line": 31
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 125
+        }
+      ]
+    },
+    {
+      "id": "wled",
+      "type": "external",
+      "icon": "server",
+      "label": "WLED on ESP32",
+      "sublabel": "lights network, serves its own UI",
+      "detail": "The lights are driven from WLED's own web interface, shown as it is. The app sends it no colours and no effects.",
+      "sources": [
+        {
+          "path": "src/renderer/src/ui/LightsScreen.tsx",
+          "line": 163,
+          "end_line": 169
+        },
+        {
+          "path": "src/shared/types/lights.ts",
+          "line": 34,
+          "end_line": 37
+        }
+      ]
+    },
+    {
+      "id": "webvote",
+      "type": "backend",
+      "label": "Web vote service",
+      "sublabel": "holds the session, polls, reads SSE",
+      "detail": "Signs in once, keeps the session out of the page (encrypted on disk through the system keychain when one exists), forwards admin requests by path, and tells the page each time the room's state changes.",
+      "sources": [
+        {
+          "path": "src/main/webVote/webVoteService.ts",
+          "line": 77
+        },
+        {
+          "path": "src/main/webVote/sessionVault.ts",
+          "line": 111
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 95,
+          "end_line": 102
+        }
+      ]
+    },
+    {
+      "id": "polling",
+      "type": "cloud",
+      "label": "Polling app",
+      "sublabel": "Go + SQLite, phones vote here",
+      "detail": "The secret vote lives on a server (polling-app/ in this repository). Spectators' phones and the MC talk to it directly; the desktop app is one of its admin clients.",
+      "sources": [
+        {
+          "path": "polling-app/cmd/server/main.go",
+          "line": 32
+        },
+        {
+          "path": "src/shared/types/webVote.ts",
+          "line": 37
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Renderer processes (Chromium)",
+      "wraps": [
+        "operator",
+        "audio",
+        "audience",
+        "preload"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Main process (Node.js)",
+      "wraps": [
+        "main",
+        "media",
+        "meter",
+        "addon",
+        "lights",
+        "webvote"
+      ]
+    }
   ],
   "connections": [
-    { "id": "main-to-ipc", "from": "main-process", "to": "ipc", "label": "exports" },
-    { "id": "renderer-to-ipc", "from": "renderer-process", "to": "ipc", "label": "calls" },
-    { "id": "ipc-to-playlist", "from": "ipc", "to": "playlist-store", "label": "manage playlist" },
-    { "id": "ipc-to-preset", "from": "ipc", "to": "preset-store", "label": "manage presets" },
-    { "id": "ipc-to-metadata", "from": "ipc", "to": "track-metadata", "label": "fetch metadata" },
-    { "id": "shared-to-main", "from": "shared-types", "to": "main-process", "label": "types" },
-    { "id": "shared-to-renderer", "from": "shared-types", "to": "renderer-process", "label": "types" },
-    { "id": "shared-to-playlist", "from": "shared-types", "to": "playlist-store", "label": "types" },
-    { "id": "shared-to-preset", "from": "shared-types", "to": "preset-store", "label": "types" },
-    { "id": "shared-to-metadata", "from": "shared-types", "to": "track-metadata", "label": "types" }
+    {
+      "id": "midi-in",
+      "from": "controller",
+      "to": "operator",
+      "label": "Notes and CCs, Web MIDI",
+      "variant": "emphasis",
+      "detail": "Each raw message is parsed into a logical event (pad pressed, EQ changed, play pressed) and dispatched to the store. Unknown bytes are dropped.",
+      "citations": [
+        {
+          "path": "src/renderer/src/midi/connection.ts",
+          "line": 64,
+          "end_line": 83
+        }
+      ]
+    },
+    {
+      "id": "leds",
+      "from": "operator",
+      "to": "controller",
+      "label": "Pad LEDs",
+      "variant": "dashed",
+      "detail": "A timer compares each visible pad with what was last sent and sends only the changes, as note-on messages.",
+      "citations": [
+        {
+          "path": "src/renderer/src/midi/ledScheduler.ts",
+          "line": 17
+        },
+        {
+          "path": "src/renderer/src/midi/ledScheduler.ts",
+          "line": 46,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "store-audio",
+      "from": "operator",
+      "to": "audio",
+      "label": "Store changes",
+      "variant": "emphasis",
+      "detail": "The audio modules subscribe to the store and close the gap between what it asks for and what is sounding.",
+      "citations": [
+        {
+          "path": "src/renderer/src/audio/audioEngine.ts",
+          "line": 186
+        },
+        {
+          "path": "src/renderer/src/audio/trackPlayer.ts",
+          "line": 330
+        }
+      ]
+    },
+    {
+      "id": "api-call",
+      "from": "operator",
+      "to": "preload",
+      "label": "window.api calls",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "src/renderer/src/App.tsx",
+          "line": 73,
+          "end_line": 78
+        },
+        {
+          "path": "src/preload/index.ts",
+          "line": 16,
+          "end_line": 18
+        }
+      ]
+    },
+    {
+      "id": "invoke",
+      "from": "preload",
+      "to": "main",
+      "label": "ipcRenderer.invoke",
+      "variant": "emphasis",
+      "detail": "A request and its answer as a promise. A handler that fails rejects the promise, and the page reports it to the operator.",
+      "citations": [
+        {
+          "path": "src/preload/index.ts",
+          "line": 17
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 392
+        }
+      ]
+    },
+    {
+      "id": "push",
+      "from": "main",
+      "to": "preload",
+      "label": "Pushes: levels, snapshots",
+      "variant": "dashed",
+      "detail": "Sent to the operator window without being asked: meter levels and status, the audience window opening or closing, web vote snapshots. Skipped when the window is gone.",
+      "citations": [
+        {
+          "path": "src/main/index.ts",
+          "line": 234,
+          "end_line": 238
+        },
+        {
+          "path": "src/preload/index.ts",
+          "line": 7,
+          "end_line": 13
+        }
+      ]
+    },
+    {
+      "id": "audience-state",
+      "from": "main",
+      "to": "audience",
+      "label": "Relays the latest screen",
+      "detail": "The operator window sends the screen to show; the main process keeps the latest one and relays it. The audience window receives it through the same preload bridge.",
+      "citations": [
+        {
+          "path": "src/main/index.ts",
+          "line": 478,
+          "end_line": 483
+        },
+        {
+          "path": "src/renderer/src/ui/VoteDisplay.tsx",
+          "line": 142
+        }
+      ]
+    },
+    {
+      "id": "persist",
+      "from": "main",
+      "to": "files",
+      "label": "Atomic JSON writes",
+      "variant": "emphasis",
+      "detail": "Written to a temporary file in the same directory, flushed, then renamed over the target. One operation at a time per file.",
+      "citations": [
+        {
+          "path": "src/main/jsonFile.ts",
+          "line": 75,
+          "end_line": 87
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 408
+        }
+      ]
+    },
+    {
+      "id": "media-fetch",
+      "from": "audio",
+      "to": "media",
+      "label": "Range requests for a track",
+      "detail": "A deck's audio element is given a URL in the app's scheme and fetches the bytes it needs next. When a file fails, the page asks again with HEAD to learn why.",
+      "citations": [
+        {
+          "path": "src/renderer/src/audio/trackPlayer.ts",
+          "line": 209
+        },
+        {
+          "path": "src/renderer/src/audio/trackPlayer.ts",
+          "line": 92
+        },
+        {
+          "path": "src/main/mediaProtocol.ts",
+          "line": 102,
+          "end_line": 106
+        }
+      ]
+    },
+    {
+      "id": "takes",
+      "from": "main",
+      "to": "meter",
+      "label": "Start and stop takes",
+      "citations": [
+        {
+          "path": "src/main/index.ts",
+          "line": 446,
+          "end_line": 453
+        }
+      ]
+    },
+    {
+      "id": "meter-push",
+      "from": "meter",
+      "to": "main",
+      "label": "Level reports",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "src/main/index.ts",
+          "line": 148,
+          "end_line": 154
+        },
+        {
+          "path": "src/main/meterService.ts",
+          "line": 194
+        }
+      ],
+      "detail": "A report twice a second, and a fast level ten times a second for the target gauge. Both are forwarded to the operator window."
+    },
+    {
+      "id": "capture",
+      "from": "meter",
+      "to": "addon",
+      "label": "startMeter on one device",
+      "citations": [
+        {
+          "path": "src/main/meterService.ts",
+          "line": 179
+        },
+        {
+          "path": "src/main/meterService.ts",
+          "line": 159
+        }
+      ]
+    },
+    {
+      "id": "lights-status",
+      "from": "main",
+      "to": "lights",
+      "label": "lights:getStatus",
+      "citations": [
+        {
+          "path": "src/main/index.ts",
+          "line": 485,
+          "end_line": 487
+        }
+      ]
+    },
+    {
+      "id": "probe",
+      "from": "lights",
+      "to": "wled",
+      "label": "GET /json/info, 2 s limit",
+      "detail": "One HTTP request, an answer or a timeout. A device that is away is an answer with its reason, never an error thrown at the page.",
+      "citations": [
+        {
+          "path": "src/main/lightsService.ts",
+          "line": 66,
+          "end_line": 78
+        },
+        {
+          "path": "src/main/wledDriver.ts",
+          "line": 86
+        },
+        {
+          "path": "src/main/wledDriver.ts",
+          "line": 23
+        }
+      ]
+    },
+    {
+      "id": "frame",
+      "from": "operator",
+      "to": "wled",
+      "label": "iframe: the WLED page",
+      "detail": "Shown only once the device answers, and only while the Lights tab is open. The frame is sandboxed: it cannot navigate the window that holds it.",
+      "citations": [
+        {
+          "path": "src/renderer/src/ui/LightsScreen.tsx",
+          "line": 163,
+          "end_line": 169
+        }
+      ]
+    },
+    {
+      "id": "guard",
+      "from": "main",
+      "to": "webvote",
+      "label": "Operator window only",
+      "variant": "security",
+      "detail": "Web vote channels answer the main frame of the operator window. The audience window and any page inside a frame are refused.",
+      "citations": [
+        {
+          "path": "src/main/index.ts",
+          "line": 491,
+          "end_line": 496
+        },
+        {
+          "path": "src/main/index.ts",
+          "line": 109,
+          "end_line": 116
+        }
+      ]
+    },
+    {
+      "id": "admin",
+      "from": "webvote",
+      "to": "polling",
+      "label": "Admin API, Bearer session",
+      "variant": "security",
+      "detail": "The session is added to each request here and sent only to the address it belongs to. No answer within eight seconds counts as a lost connection.",
+      "citations": [
+        {
+          "path": "src/main/webVote/voteClient.ts",
+          "line": 26,
+          "end_line": 30
+        },
+        {
+          "path": "src/main/webVote/voteClient.ts",
+          "line": 45
+        }
+      ]
+    },
+    {
+      "id": "sse",
+      "from": "polling",
+      "to": "webvote",
+      "label": "Event stream: state changed",
+      "variant": "dashed",
+      "detail": "The stream only says that something changed; the state is then asked for. A clock asks anyway: every 3 s while the stream is down, every 15 s while it works.",
+      "citations": [
+        {
+          "path": "src/main/webVote/eventStream.ts",
+          "line": 80,
+          "end_line": 81
+        },
+        {
+          "path": "src/main/webVote/webVoteService.ts",
+          "line": 34,
+          "end_line": 35
+        },
+        {
+          "path": "src/main/webVote/webVoteService.ts",
+          "line": 376,
+          "end_line": 378
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "One door out of the page",
+      "items": [
+        "The page's content policy lets it fetch only the app itself and bbf-media:, and frame http: pages.",
+        "Files, the microphone meter and the network are reached through window.api, in the main process."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "What survives a quit",
+      "items": [
+        "A save is a temporary file renamed over the old one: a crash leaves the old file or the new one, never half of each.",
+        "On quit, the app waits for the writes still pending, then exits."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Parts that may be absent",
+      "items": [
+        "No audio-addon: the meter reports unavailable and everything else runs.",
+        "WLED away: a reason on the status line. Polling app unreachable: the last state stays on screen, and the phones are not affected."
+      ]
+    }
   ]
 }

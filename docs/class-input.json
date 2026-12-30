@@ -2,142 +2,841 @@
   "schema_version": 1,
   "diagram_type": "class",
   "meta": {
-    "title": "bbf-sound-lights — Shared Type Definitions",
-    "subtitle": "Core TypeScript types for the application",
-    "output": "class-diagram.html",
-    "quality_profile": "showcase"
+    "title": "Shared types across the IPC boundary",
+    "locale": "en",
+    "output": "docs/class-diagram.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:JohanBZH/bbf-sound-lights.git",
+      "revision": "b920f8f4c606414c2af9d0c2ffaf567fa46c96b3"
+    }
   },
   "layout": {
     "mode": "grid"
   },
   "types": [
     {
-      "id": "playlist",
-      "label": "Playlist",
+      "id": "app_api",
+      "label": "AppApi",
       "kind": "interface",
-      "sublabel": "Collection of tracks",
-      "row": 0,
-      "col": 0,
-      "attributes": [
-        { "name": "id", "type": "string", "visibility": "public" },
-        { "name": "name", "type": "string", "visibility": "public" },
-        { "name": "tracks", "type": "Track[]", "visibility": "public" }
-      ],
+      "sublabel": "window.api: what a page may ask of main",
+      "detail": "Implemented once in the preload script, one IPC channel per method. Nine of its 54 methods are shown: one or two per feature. Values that change by themselves (meter status, web vote snapshot, audience screen) also have an on… method that subscribes to pushes from the main process and returns its unsubscribe function.",
       "methods": [
-        { "name": "addTrack", "parameters": "track: Track", "returns": "Playlist", "visibility": "public" },
-        { "name": "removeTrack", "parameters": "trackId: string", "returns": "Playlist", "visibility": "public" }
-      ]
-    },
-    {
-      "id": "track",
-      "label": "Track",
-      "kind": "interface",
-      "sublabel": "Single audio track",
+        {
+          "name": "readPreset",
+          "parameters": "name: string",
+          "returns": "Promise<Preset | null>",
+          "visibility": "public"
+        },
+        {
+          "name": "writePlaylist",
+          "parameters": "name: string, playlist: Playlist",
+          "returns": "Promise<void>",
+          "visibility": "public"
+        },
+        {
+          "name": "setPlaylistTrackNote",
+          "parameters": "name: string, trackId: string, note: string",
+          "returns": "Promise<void>",
+          "visibility": "public"
+        },
+        {
+          "name": "writeVote",
+          "parameters": "vote: Vote",
+          "returns": "Promise<void>",
+          "visibility": "public"
+        },
+        {
+          "name": "getMeterStatus",
+          "returns": "Promise<MeterStatus | null>",
+          "visibility": "public"
+        },
+        {
+          "name": "updateVoteDisplay",
+          "parameters": "state: AudienceDisplayState",
+          "returns": "Promise<void>",
+          "visibility": "public"
+        },
+        {
+          "name": "getLightsStatus",
+          "returns": "Promise<LightLinkStatus | null>",
+          "visibility": "public"
+        },
+        {
+          "name": "getWebVoteSnapshot",
+          "returns": "Promise<WebVoteSnapshot>",
+          "visibility": "public"
+        },
+        {
+          "name": "webVoteRequest",
+          "parameters": "method: WebVoteMethod, path: string, body?: unknown",
+          "returns": "Promise<WebVoteAnswer | null>",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 18,
+          "end_line": 107
+        },
+        {
+          "path": "src/preload/index.ts",
+          "line": 16
+        }
+      ],
       "row": 1,
-      "col": 0,
-      "attributes": [
-        { "name": "id", "type": "string", "visibility": "public" },
-        { "name": "title", "type": "string", "visibility": "public" },
-        { "name": "artist", "type": "string", "visibility": "public" },
-        { "name": "duration", "type": "number", "visibility": "public" },
-        { "name": "filePath", "type": "string", "visibility": "public" }
-      ],
-      "methods": [
-        { "name": "play", "returns": "Promise<void>", "visibility": "public" },
-        { "name": "pause", "returns": "void", "visibility": "public" }
-      ]
-    },
-    {
-      "id": "importedFile",
-      "label": "ImportedFile",
-      "kind": "interface",
-      "sublabel": "File imported from disk",
-      "row": 0,
-      "col": 1,
-      "attributes": [
-        { "name": "path", "type": "string", "visibility": "public" },
-        { "name": "name", "type": "string", "visibility": "public" },
-        { "name": "size", "type": "number", "visibility": "public" }
-      ],
-      "methods": [
-        { "name": "read", "returns": "Promise<Blob>", "visibility": "public" }
-      ]
-    },
-    {
-      "id": "midiEvents",
-      "label": "MIDIEvent",
-      "kind": "interface",
-      "sublabel": "MIDI message representation",
-      "row": 0,
-      "col": 2,
-      "attributes": [
-        { "name": "type", "type": "'noteOn' | 'noteOff' | 'controlChange'", "visibility": "public" },
-        { "name": "note", "type": "number", "visibility": "public" },
-        { "name": "velocity", "type": "number", "visibility": "public" },
-        { "name": "channel", "type": "number", "visibility": "public" }
-      ],
-      "methods": [
-        { "name": "serialize", "returns": "string", "visibility": "public" }
-      ]
+      "col": 2
     },
     {
       "id": "preset",
       "label": "Preset",
       "kind": "interface",
-      "sublabel": "Configuration preset",
-      "row": 1,
-      "col": 1,
+      "sublabel": "every pad's sample, and the mixer",
       "attributes": [
-        { "name": "id", "type": "string", "visibility": "public" },
-        { "name": "name", "type": "string", "visibility": "public" },
-        { "name": "settings", "type": "Record<string, unknown>", "visibility": "public" }
+        {
+          "name": "pads",
+          "type": "Record<PadId, PresetPadEntry>",
+          "visibility": "public"
+        },
+        {
+          "name": "mixer",
+          "type": "PresetMixerState",
+          "visibility": "public"
+        }
       ],
-      "methods": [
-        { "name": "apply", "returns": "void", "visibility": "public" },
-        { "name": "reset", "returns": "void", "visibility": "public" }
-      ]
+      "sources": [
+        {
+          "path": "src/shared/types/preset.ts",
+          "line": 24,
+          "end_line": 27
+        }
+      ],
+      "row": 0,
+      "col": 2
     },
     {
-      "id": "deckMode",
-      "label": "DeckMode",
-      "kind": "enum",
-      "sublabel": "DJ deck configuration",
-      "row": 1,
-      "col": 2,
-      "attributes": []
-    },
-    {
-      "id": "padId",
-      "label": "PadId",
-      "kind": "record",
-      "sublabel": "Immutable pad identifier",
-      "row": 2,
-      "col": 3,
+      "id": "preset_pad",
+      "label": "PresetPadEntry",
+      "kind": "interface",
+      "sublabel": "what one pad plays, and how",
       "attributes": [
-        { "name": "value", "type": "string", "visibility": "public" },
-        { "name": "x", "type": "number", "visibility": "public" },
-        { "name": "y", "type": "number", "visibility": "public" }
-      ]
+        {
+          "name": "filePath",
+          "type": "string | null",
+          "visibility": "public"
+        },
+        {
+          "name": "sampleName",
+          "type": "string | null",
+          "visibility": "public"
+        },
+        {
+          "name": "playbackMode",
+          "type": "PlaybackMode",
+          "visibility": "public"
+        },
+        {
+          "name": "gainTrim",
+          "type": "number",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/preset.ts",
+          "line": 4,
+          "end_line": 9
+        }
+      ],
+      "row": 0,
+      "col": 1
     },
     {
-      "id": "playbackMode",
+      "id": "playback_mode",
       "label": "PlaybackMode",
       "kind": "enum",
-      "sublabel": "Possible playback states",
-      "row": 2,
-      "col": 2,
+      "sublabel": "what a second press does",
       "attributes": [
-        { "name": "current", "type": "'playing' | 'paused' | 'stopped'", "visibility": "public" }
-      ]
+        {
+          "name": "one-shot-retrigger"
+        },
+        {
+          "name": "toggle-play-stop"
+        },
+        {
+          "name": "loop"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/playbackMode.ts",
+          "line": 1
+        }
+      ],
+      "row": 0,
+      "col": 0
+    },
+    {
+      "id": "pad_id",
+      "label": "PadId",
+      "kind": "enum",
+      "sublabel": "38 ids: 2 decks, 19 pads each",
+      "detail": "A union of string literals. Per deck: four sampler, four loop, four hotcue and four effect pads, which share the same four physical buttons, and three extra pads that every mode shows.",
+      "attributes": [
+        {
+          "name": "deck1-sampler-1"
+        },
+        {
+          "name": "deck1-loop-in"
+        },
+        {
+          "name": "deck1-hotcue-1-activate"
+        },
+        {
+          "name": "deck1-effect-1"
+        },
+        {
+          "name": "deck1-extra-1"
+        },
+        {
+          "name": "deck2-sampler-1"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/padId.ts",
+          "line": 1,
+          "end_line": 39
+        }
+      ],
+      "row": 0,
+      "col": 3
+    },
+    {
+      "id": "deck_mode",
+      "label": "DeckMode",
+      "kind": "enum",
+      "sublabel": "the pad bank a deck is showing",
+      "attributes": [
+        {
+          "name": "sampler"
+        },
+        {
+          "name": "loop"
+        },
+        {
+          "name": "hotcue"
+        },
+        {
+          "name": "effect"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/deckMode.ts",
+          "line": 3
+        }
+      ],
+      "row": 0,
+      "col": 4
+    },
+    {
+      "id": "midi_event",
+      "label": "MidiLogicalEvent",
+      "kind": "enum",
+      "sublabel": "what the controller said, decoded",
+      "detail": "A union of ten event interfaces, told apart by their type field. Each row is one variant with the fields it carries. It never crosses the IPC boundary: the controller is read in the page.",
+      "attributes": [
+        {
+          "name": "padPressed",
+          "type": "padId"
+        },
+        {
+          "name": "padReleased",
+          "type": "padId"
+        },
+        {
+          "name": "channelVolumeChanged",
+          "type": "channel, value"
+        },
+        {
+          "name": "eqChanged",
+          "type": "channel, band, value"
+        },
+        {
+          "name": "crossfaderChanged",
+          "type": "value"
+        },
+        {
+          "name": "playStopPressed",
+          "type": "channel"
+        },
+        {
+          "name": "queueFocusMoved",
+          "type": "channel, delta"
+        },
+        {
+          "name": "queueFocusFirstPressed",
+          "type": "channel"
+        },
+        {
+          "name": "deckModeCyclePressed",
+          "type": "deck"
+        },
+        {
+          "name": "deckModeWheelTurned",
+          "type": "deck, direction"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/midiEvents.ts",
+          "line": 71,
+          "end_line": 81
+        },
+        {
+          "path": "src/shared/types/midiEvents.ts",
+          "line": 6,
+          "end_line": 9
+        }
+      ],
+      "row": 1,
+      "col": 4
+    },
+    {
+      "id": "playlist",
+      "label": "Playlist",
+      "kind": "interface",
+      "sublabel": "a saved list of tracks",
+      "attributes": [
+        {
+          "name": "tracks",
+          "type": "PlaylistTrackEntry[]",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/playlist.ts",
+          "line": 17,
+          "end_line": 19
+        }
+      ],
+      "row": 1,
+      "col": 1
+    },
+    {
+      "id": "playlist_track",
+      "label": "PlaylistTrackEntry",
+      "kind": "interface",
+      "sublabel": "a file, with this playlist's note",
+      "detail": "The id is what lets a note or a played mark be saved as a patch on one entry. It is optional only because older files have none: the main process assigns one on first read.",
+      "attributes": [
+        {
+          "name": "id?",
+          "type": "string",
+          "visibility": "public"
+        },
+        {
+          "name": "filePath",
+          "type": "string",
+          "visibility": "public"
+        },
+        {
+          "name": "note?",
+          "type": "string",
+          "visibility": "public"
+        },
+        {
+          "name": "played?",
+          "type": "boolean",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/playlist.ts",
+          "line": 1,
+          "end_line": 15
+        }
+      ],
+      "row": 1,
+      "col": 0
+    },
+    {
+      "id": "vote",
+      "label": "Vote",
+      "kind": "interface",
+      "sublabel": "one applause vote, saved as a file",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "string",
+          "visibility": "public"
+        },
+        {
+          "name": "createdAt",
+          "type": "string",
+          "visibility": "public"
+        },
+        {
+          "name": "scale",
+          "type": "ScaleRange",
+          "visibility": "public"
+        },
+        {
+          "name": "labels?",
+          "type": "string[]",
+          "visibility": "public"
+        },
+        {
+          "name": "takes",
+          "type": "(VoteTake | null)[]",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/soundcheck.ts",
+          "line": 74,
+          "end_line": 84
+        }
+      ],
+      "row": 2,
+      "col": 1
+    },
+    {
+      "id": "vote_take",
+      "label": "VoteTake",
+      "kind": "interface",
+      "sublabel": "how loud the room was for one option",
+      "attributes": [
+        {
+          "name": "maxDbfs",
+          "type": "number",
+          "visibility": "public"
+        },
+        {
+          "name": "durationMs",
+          "type": "number",
+          "visibility": "public"
+        },
+        {
+          "name": "clipped",
+          "type": "boolean",
+          "visibility": "public"
+        },
+        {
+          "name": "deviceKind",
+          "type": "InputDeviceKind | null",
+          "visibility": "public"
+        },
+        {
+          "name": "deviceName",
+          "type": "string | null",
+          "visibility": "public"
+        },
+        {
+          "name": "recordedAt",
+          "type": "string",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/soundcheck.ts",
+          "line": 65,
+          "end_line": 72
+        }
+      ],
+      "row": 2,
+      "col": 0
+    },
+    {
+      "id": "meter_status",
+      "label": "MeterStatus",
+      "kind": "interface",
+      "sublabel": "which microphone is measured",
+      "attributes": [
+        {
+          "name": "state",
+          "type": "MeterState",
+          "visibility": "public"
+        },
+        {
+          "name": "preferred",
+          "type": "InputDeviceKind",
+          "visibility": "public"
+        },
+        {
+          "name": "activeDevice",
+          "type": "InputDeviceInfo | null",
+          "visibility": "public"
+        },
+        {
+          "name": "fallback",
+          "type": "boolean",
+          "visibility": "public"
+        },
+        {
+          "name": "error",
+          "type": "string | null",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/soundcheck.ts",
+          "line": 35,
+          "end_line": 43
+        }
+      ],
+      "row": 2,
+      "col": 3
+    },
+    {
+      "id": "audience_state",
+      "label": "AudienceDisplayState",
+      "kind": "enum",
+      "sublabel": "what the audience window shows",
+      "detail": "A union of four screen types. The phase field says which one it is: its name is ambient, or starts with target- or web-, or is one of the applause vote's five.",
+      "attributes": [
+        {
+          "name": "VoteDisplayState",
+          "type": "ready … shared"
+        },
+        {
+          "name": "TargetDisplayState",
+          "type": "target-*"
+        },
+        {
+          "name": "AmbientDisplayState",
+          "type": "ambient"
+        },
+        {
+          "name": "WebVoteDisplayState",
+          "type": "web-*"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/audience.ts",
+          "line": 8,
+          "end_line": 21
+        },
+        {
+          "path": "src/shared/types/soundcheck.ts",
+          "line": 99,
+          "end_line": 109
+        }
+      ],
+      "row": 1,
+      "col": 3
+    },
+    {
+      "id": "light_status",
+      "label": "LightLinkStatus",
+      "kind": "interface",
+      "sublabel": "does WLED answer? a union of two",
+      "detail": "Either reachable with what the device says about itself, or not reachable with a short reason for the status line. Never both.",
+      "attributes": [
+        {
+          "name": "reachable",
+          "type": "boolean",
+          "visibility": "public"
+        },
+        {
+          "name": "device",
+          "type": "WledInfo (when reachable)",
+          "visibility": "public"
+        },
+        {
+          "name": "error",
+          "type": "string (when not)",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/lights.ts",
+          "line": 34,
+          "end_line": 37
+        }
+      ],
+      "row": 2,
+      "col": 2
+    },
+    {
+      "id": "web_vote_snapshot",
+      "label": "WebVoteSnapshot",
+      "kind": "interface",
+      "sublabel": "where the app stands with the server",
+      "attributes": [
+        {
+          "name": "settings",
+          "type": "WebVoteSettings",
+          "visibility": "public"
+        },
+        {
+          "name": "link",
+          "type": "WebVoteLink",
+          "visibility": "public"
+        },
+        {
+          "name": "account",
+          "type": "string | null",
+          "visibility": "public"
+        },
+        {
+          "name": "state",
+          "type": "AdminState | null",
+          "visibility": "public"
+        },
+        {
+          "name": "seenAt",
+          "type": "number | null",
+          "visibility": "public"
+        },
+        {
+          "name": "notice",
+          "type": "'session-ended' | null",
+          "visibility": "public"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/shared/types/webVote.ts",
+          "line": 56,
+          "end_line": 68
+        }
+      ],
+      "row": 2,
+      "col": 4
     }
   ],
   "relationships": [
-    { "id": "playlist-tracks", "from": "playlist", "to": "track", "kind": "aggregation", "label": "contains" },
-    { "id": "track-mode", "from": "track", "to": "playbackMode", "kind": "association", "label": "state" },
-    { "id": "playlist-preset", "from": "playlist", "to": "preset", "kind": "association", "label": "uses" },
-    { "id": "import-to-playlist", "from": "importedFile", "to": "playlist", "kind": "dependency", "label": "feeds into" },
-    { "id": "deck-assignment", "from": "deckMode", "to": "track", "kind": "association", "label": "maps to" },
-    { "id": "midi-to-deck", "from": "midiEvents", "to": "deckMode", "kind": "dependency", "label": "controls" },
-    { "id": "pad-reference", "from": "padId", "to": "midiEvents", "kind": "composition", "label": "triggers" }
+    {
+      "id": "api_preset",
+      "from": "app_api",
+      "to": "preset",
+      "kind": "dependency",
+      "label": "reads, writes",
+      "citations": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 30,
+          "end_line": 32
+        }
+      ]
+    },
+    {
+      "id": "api_playlist",
+      "from": "app_api",
+      "to": "playlist",
+      "kind": "dependency",
+      "label": "saves, patches",
+      "detail": "Save replaces the whole playlist. A note or a played mark is a patch on one entry.",
+      "citations": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 37,
+          "end_line": 48
+        }
+      ]
+    },
+    {
+      "id": "api_vote",
+      "from": "app_api",
+      "to": "vote",
+      "kind": "dependency",
+      "label": "lists, writes",
+      "citations": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 50,
+          "end_line": 51
+        }
+      ]
+    },
+    {
+      "id": "api_meter",
+      "from": "app_api",
+      "to": "meter_status",
+      "kind": "dependency",
+      "label": "asks, is pushed",
+      "citations": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 54
+        },
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 62
+        }
+      ],
+      "detail": "Asked once with getMeterStatus, then pushed at each change through onSoundcheckStatus."
+    },
+    {
+      "id": "api_audience",
+      "from": "app_api",
+      "to": "audience_state",
+      "kind": "dependency",
+      "label": "relays",
+      "citations": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 80,
+          "end_line": 82
+        }
+      ]
+    },
+    {
+      "id": "api_lights",
+      "from": "app_api",
+      "to": "light_status",
+      "kind": "dependency",
+      "label": "asks",
+      "citations": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 90
+        }
+      ]
+    },
+    {
+      "id": "api_web_vote",
+      "from": "app_api",
+      "to": "web_vote_snapshot",
+      "kind": "dependency",
+      "label": "asks, is pushed",
+      "citations": [
+        {
+          "path": "src/shared/types/ipc.ts",
+          "line": 94,
+          "end_line": 95
+        }
+      ],
+      "detail": "Asked once with getWebVoteSnapshot, then pushed at each change through onWebVoteSnapshot. Answered to the operator window only."
+    },
+    {
+      "id": "preset_pads",
+      "from": "preset",
+      "to": "preset_pad",
+      "kind": "composition",
+      "label": "one per pad",
+      "citations": [
+        {
+          "path": "src/shared/types/preset.ts",
+          "line": 25
+        }
+      ]
+    },
+    {
+      "id": "preset_keys",
+      "from": "preset",
+      "to": "pad_id",
+      "kind": "association",
+      "label": "keyed by",
+      "citations": [
+        {
+          "path": "src/shared/types/preset.ts",
+          "line": 25
+        }
+      ]
+    },
+    {
+      "id": "pad_playback",
+      "from": "preset_pad",
+      "to": "playback_mode",
+      "kind": "association",
+      "label": "plays as",
+      "citations": [
+        {
+          "path": "src/shared/types/preset.ts",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "id": "playlist_tracks",
+      "from": "playlist",
+      "to": "playlist_track",
+      "kind": "composition",
+      "label": "tracks",
+      "citations": [
+        {
+          "path": "src/shared/types/playlist.ts",
+          "line": 18
+        }
+      ]
+    },
+    {
+      "id": "vote_takes",
+      "from": "vote",
+      "to": "vote_take",
+      "kind": "composition",
+      "label": "one slot per option",
+      "detail": "A slot is null until that option has been heard.",
+      "citations": [
+        {
+          "path": "src/shared/types/soundcheck.ts",
+          "line": 82,
+          "end_line": 83
+        }
+      ]
+    },
+    {
+      "id": "mode_pads",
+      "from": "deck_mode",
+      "to": "pad_id",
+      "kind": "dependency",
+      "label": "selects 4 per deck",
+      "citations": [
+        {
+          "path": "src/shared/types/deckMode.ts",
+          "line": 80,
+          "end_line": 83
+        }
+      ]
+    },
+    {
+      "id": "event_pad",
+      "from": "midi_event",
+      "to": "pad_id",
+      "kind": "association",
+      "label": "names the pad",
+      "citations": [
+        {
+          "path": "src/shared/types/midiEvents.ts",
+          "line": 6,
+          "end_line": 14
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "violet",
+      "title": "Unions drawn as enumerations",
+      "items": [
+        "PadId, MidiLogicalEvent and AudienceDisplayState are TypeScript unions: one row per variant.",
+        "A variant is recognised by a field (type, phase), never by a class."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Data only",
+      "items": [
+        "Apart from AppApi, none of these types has methods. Behaviour lives in the stores, controllers and services that use them."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Generated, not written",
+      "items": [
+        "AdminState and the other shapes the server sends come from polling-app/api/openapi.yaml, with npm run gen:api."
+      ]
+    }
   ]
 }
